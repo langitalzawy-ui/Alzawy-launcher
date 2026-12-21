@@ -1,6 +1,5 @@
 package com.alzawy.launcher.ui
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,8 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,34 +29,39 @@ private val groups = listOf(
     listOf(NavItem("settings", "Pengaturan", Ic.Sliders)),
 )
 
-/** Sidebar rata ke tepi layar, bisa diciutkan jadi rel ikon. */
+/**
+ * Panel menu. expanded=false: rel ikon sempit (default, selalu ada). expanded=true: panel berlabel yang dipakai
+ * sebagai overlay di atas konten, jadi konten tidak bergeser. Lebar dipasang pada isi (bukan pada kolom luar)
+ * supaya area aman layar di sisi kiri tidak memakan ruang teks.
+ */
 @Composable
-fun Sidebar(current: String, onSelect: (String) -> Unit) {
-    var expanded by rememberSaveable { mutableStateOf(true) }
-    val width by animateDpAsState(if (expanded) 188.dp else 64.dp, label = "sidebar")
+fun SidebarPanel(current: String, expanded: Boolean, onToggle: () -> Unit, onSelect: (String) -> Unit) {
     Column(
-        Modifier.width(width).fillMaxHeight().background(Color(0xD90A0B0D))
+        Modifier.fillMaxHeight().background(Color(if (expanded) 0xF20A0B0D else 0xD90A0B0D))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)),
     ) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
-            Row(
-                Modifier.fillMaxWidth().height(48.dp).clickable { expanded = !expanded }.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
-            ) {
-                Image(painterResource(R.drawable.logo_mark), null, Modifier.size(32.dp).clip(CircleShape))
-                if (expanded) {
-                    Text("ALZAWY", Modifier.padding(start = 10.dp).weight(1f), style = TextStyle(fontFamily = Michroma, fontSize = 12.sp, letterSpacing = 3.sp, color = Ink))
-                    Icon24(Ic.Left, Muted, 18.dp)
+        Column(Modifier.width(if (expanded) 216.dp else 68.dp).fillMaxHeight()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                Row(
+                    Modifier.fillMaxWidth().height(44.dp).clickable(onClick = onToggle).padding(horizontal = if (expanded) 16.dp else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
+                ) {
+                    Image(painterResource(R.drawable.logo_mark), null, Modifier.size(30.dp).clip(CircleShape))
+                    if (expanded) {
+                        Text("ALZAWY", Modifier.padding(start = 10.dp).weight(1f), maxLines = 1, softWrap = false, style = TextStyle(fontFamily = Michroma, fontSize = 12.sp, letterSpacing = 3.sp, color = Ink))
+                        Icon24(Ic.Left, Muted, 18.dp)
+                    } else {
+                        Icon24(Ic.Right, Muted, 12.dp)
+                    }
+                }
+                groups.forEach { g ->
+                    Box(Modifier.padding(horizontal = 18.dp, vertical = 5.dp).fillMaxWidth().height(1.dp).background(Color(0x1FFFFFFF)))
+                    g.forEach { Item(it, it.route == current, expanded) { onSelect(it.route) } }
                 }
             }
-            if (!expanded) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Icon24(Ic.Right, Muted, 16.dp) }
-            groups.forEachIndexed { i, g ->
-                Box(Modifier.padding(horizontal = 18.dp, vertical = 7.dp).fillMaxWidth().height(1.dp).background(Color(0x1FFFFFFF)))
-                g.forEach { Item(it, it.route == current, expanded) { onSelect(it.route) } }
-            }
+            UserRow(expanded, current == "accounts") { onSelect("accounts") }
         }
-        UserRow(expanded, current == "accounts") { onSelect("accounts") }
     }
 }
 
@@ -67,27 +70,27 @@ private fun Item(item: NavItem, selected: Boolean, expanded: Boolean, onClick: (
     val tint = if (selected) Ink else Muted
     Box(Modifier.fillMaxWidth()) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 1.dp).fillMaxWidth().height(38.dp).clip(RoundedCornerShape(10.dp))
+            Modifier.padding(horizontal = 8.dp, vertical = 1.dp).fillMaxWidth().height(34.dp).clip(RoundedCornerShape(9.dp))
                 .background(if (selected) Color(0x24FFFFFF) else Color.Transparent).clickable(onClick = onClick)
                 .padding(horizontal = if (expanded) 12.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
         ) {
-            Icon24(item.icon, tint)
-            if (expanded) Text(item.label, Modifier.padding(start = 12.dp), maxLines = 1, fontSize = 15.sp, color = tint)
+            Icon24(item.icon, tint, 20.dp)
+            if (expanded) Text(item.label, Modifier.padding(start = 12.dp), maxLines = 1, softWrap = false, fontSize = 15.sp, color = tint)
         }
-        if (selected) Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(18.dp).background(Ink, RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp)))
+        if (selected) Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(16.dp).background(Ink, RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp)))
     }
 }
 
 @Composable
 private fun UserRow(expanded: Boolean, selected: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(if (selected) Color(0x24FFFFFF) else Color(0x0DFFFFFF)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(if (selected) Color(0x24FFFFFF) else Color(0x0DFFFFFF)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
     ) {
-        Box(Modifier.size(34.dp).background(Color(0x26FFFFFF), CircleShape), contentAlignment = Alignment.Center) { Icon24(Ic.User, Muted, 20.dp) }
+        Box(Modifier.size(32.dp).background(Color(0x26FFFFFF), CircleShape), contentAlignment = Alignment.Center) { Icon24(Ic.User, Muted, 18.dp) }
         if (expanded) {
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Text("Guest", fontSize = 15.sp, color = Ink, maxLines = 1)

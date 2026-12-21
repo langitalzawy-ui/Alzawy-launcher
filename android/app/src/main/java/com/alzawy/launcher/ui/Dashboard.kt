@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -39,16 +41,16 @@ fun Dashboard(onOpen: (String) -> Unit) {
         }
     }
     val coreOk = status.startsWith("OK")
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.padding(top = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("ALZAWY LAUNCHER", style = TextStyle(fontFamily = Michroma, fontSize = 11.sp, letterSpacing = 4.sp, color = Muted))
                 Box(Modifier.padding(start = 14.dp).width(64.dp).height(1.dp).background(Color(0x33FFFFFF)))
             }
             Spacer(Modifier.height(14.dp))
-            Text("Alzawy Launcher", style = TextStyle(fontFamily = Michroma, fontSize = 38.sp, color = Ink))
+            Text("Alzawy Launcher", style = TextStyle(fontFamily = Michroma, fontSize = 34.sp, color = Ink))
             Spacer(Modifier.height(10.dp))
-            Text("Mainkan Minecraft dengan lebih mudah, lebih cepat, dan lebih baik.", Modifier.widthIn(max = 380.dp), fontSize = 18.sp, color = Muted)
+            Text("Mainkan Minecraft dengan lebih mudah, lebih cepat, dan lebih baik.", Modifier.widthIn(max = 560.dp), fontSize = 18.sp, color = Muted)
             Spacer(Modifier.height(24.dp))
             // belum ada instance, jadi tombol utama dibuat nonaktif dan jujur soal alasannya
             Row(
@@ -61,7 +63,7 @@ fun Dashboard(onOpen: (String) -> Unit) {
             }
             Text("Buat instance dan pasang Java dulu.", Modifier.padding(top = 8.dp), fontSize = 13.sp, color = Muted)
         }
-        Row(Modifier.fillMaxWidth().height(128.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Card(Modifier.weight(1f), Ic.Clock, "Instance Terakhir", "Lihat Semua", { onOpen("instances") }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
