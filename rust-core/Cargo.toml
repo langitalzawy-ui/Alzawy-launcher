@@ -1,0 +1,22 @@
+[package]
+name = "alzawy-core"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "alzawy_core"
+crate-type = ["cdylib", "rlib"] # rlib hanya untuk cargo test di host
+
+[dependencies]
+jni = "0.21"
+rusqlite = { version = "0.32", features = ["bundled"] }
+log = "0.4"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.14"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+codegen-units = 1
