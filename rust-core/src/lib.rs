@@ -1,9 +1,15 @@
 mod db;
+mod runtime;
 
 use jni::objects::{JObject, JString};
 use jni::sys::jstring;
 use jni::JNIEnv;
+use rusqlite::Connection;
 use std::panic::catch_unwind;
+use std::path::Path;
+use std::sync::Mutex;
+
+static DB: Mutex<Option<Connection>> = Mutex::new(None);
 
 /// Buka DB + migrasi. Mengembalikan "OK core=.. schema=.." atau "ERROR ..".
 pub fn init_core(db_path: &str) -> String {
@@ -15,6 +21,7 @@ pub fn init_core(db_path: &str) -> String {
         Ok(c) => {
             let v = db::schema_version(&c);
             log::info!("core siap, skema v{v}");
+            *DB.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
             format!("OK core={} schema={v}", env!("CARGO_PKG_VERSION"))
         }
         Err(e) => {
@@ -24,26 +31,55 @@ pub fn init_core(db_path: &str) -> String {
     }
 }
 
+fn arg(env: &mut JNIEnv, s: &JString) -> Option<String> {
+    env.get_string(s).ok().map(Into::into)
+}
+
+fn ret(env: &JNIEnv, s: String) -> jstring {
+    env.new_string(s).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+fn with_db(f: impl FnOnce(&Connection) -> String) -> String {
+    match DB.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        Some(c) => f(c),
+        None => "ERROR core belum diinisialisasi".into(),
+    }
+}
+
+// panic tidak boleh menembus batas FFI
+fn guarded(f: impl FnOnce() -> String + std::panic::UnwindSafe) -> String {
+    catch_unwind(f).unwrap_or_else(|_| "ERROR panic di core".into())
+}
+
 #[no_mangle]
-pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_init(
-    mut env: JNIEnv,
-    _this: JObject,
-    db_path: JString,
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_init(mut env: JNIEnv, _this: JObject, db_path: JString) -> jstring {
+    let Some(path) = arg(&mut env, &db_path) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| init_core(&path)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_importRuntime(
+    mut env: JNIEnv, _this: JObject, archive: JString, dest_root: JString, sha256: JString, license: JString,
 ) -> jstring {
-    let path: String = match env.get_string(&db_path) {
-        Ok(s) => s.into(),
-        Err(_) => return std::ptr::null_mut(),
+    let (Some(a), Some(d), Some(h), Some(l)) = (arg(&mut env, &archive), arg(&mut env, &dest_root), arg(&mut env, &sha256), arg(&mut env, &license)) else {
+        return std::ptr::null_mut();
     };
-    // panic tidak boleh menembus batas FFI
-    let out = catch_unwind(|| init_core(&path)).unwrap_or_else(|_| "ERROR panic di core".into());
-    env.new_string(out).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+    ret(&env, guarded(|| with_db(|c| match runtime::import(c, Path::new(&a), Path::new(&d), &h, &l) {
+        Ok(i) => format!("OK Java {} (libjvm: {})", i.version, i.libjvm.file_name().map_or(String::new(), |n| n.to_string_lossy().into())),
+        Err(e) => format!("ERROR {e}"),
+    })))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_listRuntimes(env: JNIEnv, _this: JObject) -> jstring {
+    ret(&env, guarded(|| with_db(|c| runtime::list(c).unwrap_or_else(|e| format!("ERROR {e}")))))
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn init_core_ok() {
-        assert!(super::init_core(":memory:").starts_with("OK core=0.1.0 schema=1"));
+        assert!(super::init_core(":memory:").starts_with("OK core=0.1.0 schema=2"));
     }
     #[test]
     fn init_core_path_buruk_error() {

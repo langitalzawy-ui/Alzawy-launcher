@@ -1,7 +1,10 @@
 use rusqlite::Connection;
 
 // Migrasi baru = tambah satu file SQL di database/migrations dan satu baris di sini.
-const MIGRATIONS: &[&str] = &[include_str!("../../database/migrations/001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../database/migrations/001_init.sql"),
+    include_str!("../../database/migrations/002_java_runtimes.sql"),
+];
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
     let mut c = Connection::open(path)?;

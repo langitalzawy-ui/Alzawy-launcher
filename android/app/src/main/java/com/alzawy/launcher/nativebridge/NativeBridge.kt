@@ -5,4 +5,10 @@ object NativeBridge {
 
     /** Buka DB + migrasi di Rust. Hasil: "OK core=.. schema=.." atau "ERROR ..". */
     external fun init(dbPath: String): String?
+
+    /** Impor runtime Java dari arsip (.zip/.tar.xz). sha256 kosong = tidak diverifikasi. Hasil: "OK ..." / "ERROR ...". */
+    external fun importRuntime(archive: String, destRoot: String, sha256: String, license: String): String?
+
+    /** Satu baris per runtime: "id|versi|arsitektur|status". */
+    external fun listRuntimes(): String?
 }
