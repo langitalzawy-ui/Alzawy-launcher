@@ -31,14 +31,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.alzawy.launcher.R
 
 val Ink = Color(0xFFF2F3F4)
+val Muted = Color(0xFF9299A2)
 val Silver = Color(0xFFC8CDD3)
 val Crimson = Color(0xFFB3434A) // aksen redup untuk error
 
 /** Smoked glass: permukaan grafit semi-transparan, tepi tipis dengan highlight bevel di sudut kiri atas. */
 fun Modifier.glass(shape: Shape = RoundedCornerShape(14.dp)): Modifier = this
     .clip(shape)
-    .background(Color(0xB8101215))
-    .border(1.dp, Brush.linearGradient(listOf(Color(0x66FFFFFF), Color(0x14FFFFFF), Color(0x40C8CDD3))), shape)
+    .background(Color(0x990B0C0E))
+    .border(1.dp, Brush.linearGradient(listOf(Color(0x40FFFFFF), Color(0x0FFFFFFF), Color(0x26FFFFFF))), shape)
 
 // Cincin cakram akresi: transparan di dalam, terang di tepi dalam, memudar ke luar.
 private fun diskBrush(c: Offset, outer: Float) = Brush.radialGradient(
@@ -103,6 +104,6 @@ fun GalaxyBackground() {
         BlackHoleBackground()
         AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
         // gelapkan sisi kiri supaya teks tetap terbaca
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.0f to Color(0xE6070809), 0.5f to Color(0x80070809), 1.0f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.0f to Color(0x99070809), 0.45f to Color(0x33070809), 1.0f to Color.Transparent)))
     }
 }
