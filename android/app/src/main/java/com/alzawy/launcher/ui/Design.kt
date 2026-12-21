@@ -16,8 +16,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.alzawy.launcher.R
 
+val Ink = Color(0xFFF2F3F4)
 val Silver = Color(0xFFC8CDD3)
 val Crimson = Color(0xFFB3434A) // aksen redup untuk error
 
@@ -63,5 +76,33 @@ fun BlackHoleBackground() {
         clipRect(top = c.y) { disk(c, r) }              // cakram sisi depan melintasi lubang
         // gelapkan sisi kiri supaya teks tetap terbaca
         drawRect(Brush.horizontalGradient(0.0f to Color(0xE6070809), 0.55f to Color(0x66070809), 1.0f to Color.Transparent))
+    }
+}
+
+@Composable
+fun ScreenTitle(text: String) = Text(text, style = TextStyle(fontFamily = Michroma, fontSize = 22.sp, letterSpacing = 3.sp, color = Ink))
+
+/** Video galaksi hitam-putih; Canvas black hole di bawahnya jadi cadangan kalau video belum siap/gagal. Pause saat aplikasi di latar belakang. */
+@Composable
+fun GalaxyBackground() {
+    val ctx = LocalContext.current
+    val view = remember { LoopingVideoView(ctx, R.raw.bg_galaxy) }
+    DisposableEffect(Unit) {
+        val lc = (ctx as ComponentActivity).lifecycle
+        val o = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_PAUSE -> view.pausePlayback()
+                Lifecycle.Event.ON_RESUME -> view.resumePlayback()
+                else -> {}
+            }
+        }
+        lc.addObserver(o)
+        onDispose { lc.removeObserver(o) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        BlackHoleBackground()
+        AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+        // gelapkan sisi kiri supaya teks tetap terbaca
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.0f to Color(0xE6070809), 0.5f to Color(0x80070809), 1.0f to Color.Transparent)))
     }
 }

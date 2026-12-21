@@ -13,7 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alzawy.launcher.nativebridge.NativeBridge
@@ -52,24 +51,24 @@ fun RuntimeScreen() {
         }
     }
     Column(Modifier.fillMaxSize().padding(8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Java Runtime", fontSize = 28.sp, fontWeight = FontWeight.Light)
+        ScreenTitle("Java Runtime")
         Column(Modifier.widthIn(max = 520.dp).glass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Impor runtime", fontSize = 17.sp)
+            Text("Impor runtime", fontSize = 19.sp)
             Text(
                 "Pilih arsip runtime Java untuk Android arm64 (.zip atau .tar.xz). Launcher memeriksa struktur dan arsitekturnya. JVM belum diuji jalan di tahap ini.",
-                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) { Text(if (busy) "Memproses…" else "Pilih arsip runtime") }
-            if (msg.isNotEmpty()) Text(msg, fontSize = 13.sp, color = if (msg.startsWith("OK")) Silver else Crimson)
+            if (msg.isNotEmpty()) Text(msg, fontSize = 15.sp, color = if (msg.startsWith("OK")) Silver else Crimson)
         }
         Column(Modifier.widthIn(max = 520.dp).glass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Runtime terpasang", fontSize = 17.sp)
+            Text("Runtime terpasang", fontSize = 19.sp)
             if (list.isBlank()) {
-                Text("Belum ada. Impor arsip runtime di atas untuk memulai.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Belum ada. Impor arsip runtime di atas untuk memulai.", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else list.lines().forEach { row ->
                 val p = row.split("|")
-                if (p.size == 4) Text("Java ${p[1]} (${p[2]}), status: ${p[3]}", fontSize = 14.sp)
-                else Text(row, fontSize = 13.sp, color = Crimson)
+                if (p.size == 4) Text("Java ${p[1]} (${p[2]}), status: ${p[3]}", fontSize = 16.sp)
+                else Text(row, fontSize = 15.sp, color = Crimson)
             }
         }
     }

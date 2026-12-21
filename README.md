@@ -13,3 +13,8 @@ Atau push ke GitHub: workflow `build.yml` menjalankan tes Rust dan menghasilkan 
 
 ## Tes core
 `cd rust-core && cargo test`
+
+## Aset
+- Font: Michroma dan Rajdhani (SIL OFL, Google Fonts), di `res/font`.
+- Video latar `res/raw/bg_galaxy.mp4`: turunan hitam-putih dari video kiriman pemilik proyek (sumber TikTok). Ganti dengan footage milik sendiri/berlisensi sebelum rilis publik.
+- Ikon aplikasi: gambar logo AL milik pemilik proyek.
