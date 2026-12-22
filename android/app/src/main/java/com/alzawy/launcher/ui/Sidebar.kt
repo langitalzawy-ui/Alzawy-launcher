@@ -1,24 +1,39 @@
 package com.alzawy.launcher.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alzawy.launcher.R
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private class NavItem(val route: String, val label: String, val icon: Ic)
 
@@ -28,11 +43,15 @@ private val groups = listOf(
     listOf(NavItem("runtime", "Java", Ic.Java), NavItem("performance", "Performa", Ic.Gauge), NavItem("servers", "Server", Ic.Server)),
     listOf(NavItem("settings", "Pengaturan", Ic.Sliders)),
 )
+private val allItems = groups.flatten()
+
+// Tinggi tetap di luar daftar: baris logo 44 + 3 pembatas (masing-masing 11) + baris pengguna 48
+private val FIXED_DP = 44.dp + 33.dp + 48.dp
 
 /**
  * Panel menu. expanded=false: rel ikon sempit (default, selalu ada). expanded=true: panel berlabel yang dipakai
- * sebagai overlay di atas konten, jadi konten tidak bergeser. Lebar dipasang pada isi (bukan pada kolom luar)
- * supaya area aman layar di sisi kiri tidak memakan ruang teks.
+ * sebagai overlay di atas konten. Lebar dipasang pada isi (bukan kolom luar) supaya area aman layar kiri tidak memakan ruang teks.
+ * Tinggi baris menyesuaikan layar, jadi daftar tidak perlu di-scroll (scroll akan bentrok dengan geser lensa).
  */
 @Composable
 fun SidebarPanel(current: String, expanded: Boolean, onToggle: () -> Unit, onSelect: (String) -> Unit) {
@@ -40,38 +59,100 @@ fun SidebarPanel(current: String, expanded: Boolean, onToggle: () -> Unit, onSel
         Modifier.fillMaxHeight().background(Color(if (expanded) 0xF20A0B0D else 0xD90A0B0D))
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)),
     ) {
-        Column(Modifier.width(if (expanded) 216.dp else 68.dp).fillMaxHeight()) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                Row(
-                    Modifier.fillMaxWidth().height(44.dp).clickable(onClick = onToggle).padding(horizontal = if (expanded) 16.dp else 0.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
-                ) {
-                    Image(painterResource(R.drawable.logo_mark), null, Modifier.size(30.dp).clip(CircleShape))
-                    if (expanded) {
-                        Text("ALZAWY", Modifier.padding(start = 10.dp).weight(1f), maxLines = 1, softWrap = false, style = TextStyle(fontFamily = Michroma, fontSize = 12.sp, letterSpacing = 3.sp, color = Ink))
-                        Icon24(Ic.Left, Muted, 18.dp)
-                    } else {
-                        Icon24(Ic.Right, Muted, 12.dp)
-                    }
-                }
-                groups.forEach { g ->
-                    Box(Modifier.padding(horizontal = 18.dp, vertical = 5.dp).fillMaxWidth().height(1.dp).background(Color(0x1FFFFFFF)))
-                    g.forEach { Item(it, it.route == current, expanded) { onSelect(it.route) } }
-                }
+        BoxWithConstraints(Modifier.width(if (expanded) 216.dp else 68.dp).fillMaxHeight()) {
+            val rowH = ((maxHeight - FIXED_DP) / allItems.size).coerceIn(28.dp, 42.dp)
+            Column(Modifier.fillMaxSize()) {
+                LogoRow(expanded, onToggle)
+                NavList(current, expanded, rowH, onSelect, Modifier.weight(1f))
+                UserRow(expanded, current == "accounts") { onSelect("accounts") }
             }
-            UserRow(expanded, current == "accounts") { onSelect("accounts") }
         }
     }
 }
 
 @Composable
-private fun Item(item: NavItem, selected: Boolean, expanded: Boolean, onClick: () -> Unit) {
-    val tint = if (selected) Ink else Muted
-    Box(Modifier.fillMaxWidth()) {
+private fun LogoRow(expanded: Boolean, onToggle: () -> Unit) = Row(
+    Modifier.fillMaxWidth().height(44.dp).clickable(onClick = onToggle).padding(horizontal = if (expanded) 16.dp else 0.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
+) {
+    Image(painterResource(R.drawable.logo_mark), null, Modifier.size(30.dp).clip(CircleShape))
+    if (expanded) {
+        Text("ALZAWY", Modifier.padding(start = 10.dp).weight(1f), maxLines = 1, softWrap = false, style = TextStyle(fontFamily = Michroma, fontSize = 12.sp, letterSpacing = 3.sp, color = Ink))
+        Icon24(Ic.Left, Muted, 18.dp)
+    } else {
+        Icon24(Ic.Right, Muted, 12.dp)
+    }
+}
+
+/**
+ * Daftar menu dengan efek lensa kaca: tekan lalu geser (jari atau mouse), lensa mengikuti dengan pegas dan
+ * membesarkan ikon di bawahnya; lepas untuk memilih item terdekat. Ketukan singkat juga memilih item.
+ */
+@Composable
+private fun NavList(current: String, expanded: Boolean, rowH: Dp, onSelect: (String) -> Unit, modifier: Modifier) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val tops = remember { mutableStateMapOf<String, Float>() } // route -> posisi atas baris (px) di dalam daftar
+    var listW by remember { mutableIntStateOf(0) }
+    var listH by remember { mutableIntStateOf(0) }
+    var pressed by remember { mutableStateOf(false) }
+    var fingerY by remember { mutableFloatStateOf(0f) }
+    var anchor by remember { mutableStateOf<String?>(null) }
+    val rowPx = with(density) { rowH.toPx() }
+    val curState by rememberUpdatedState(current)
+    val selectState by rememberUpdatedState(onSelect)
+
+    fun centerOf(route: String) = (tops[route] ?: 0f) + rowPx / 2f
+    fun nearest(y: Float) = allItems.minByOrNull { abs(centerOf(it.route) - y) }!!.route
+
+    val targetY = if (pressed) fingerY.coerceIn(centerOf(allItems.first().route), centerOf(allItems.last().route)) else centerOf(anchor ?: current)
+    val lensY = animateFloatAsState(targetY, spring(0.72f, 380f), label = "lensY")
+    val grow = animateFloatAsState(if (pressed) 1f else 0f, spring(0.62f, 520f), label = "lensGrow")
+
+    Box(
+        modifier.fillMaxWidth().pointerInput(rowPx) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                pressed = true
+                fingerY = down.position.y
+                var hover = nearest(fingerY)
+                while (true) {
+                    val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (!c.pressed) break
+                    fingerY = c.position.y
+                    val n = nearest(fingerY)
+                    if (n != hover) { hover = n; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                    c.consume()
+                }
+                pressed = false
+                anchor = hover
+                if (hover != curState) selectState(hover)
+            }
+        },
+    ) {
+        ItemsColumn(current, expanded, rowH, bright = false, onPos = { r, y -> tops[r] = y }, modifier = Modifier.onGloballyPositioned { listW = it.size.width; listH = it.size.height })
+        if (grow.value > 0.01f && listW > 0) Lens(lensY, grow.value, listW, listH, rowPx, current, expanded, rowH)
+    }
+}
+
+@Composable
+private fun ItemsColumn(current: String, expanded: Boolean, rowH: Dp, bright: Boolean, onPos: ((String, Float) -> Unit)?, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        groups.forEach { g ->
+            Box(Modifier.padding(horizontal = 18.dp, vertical = 5.dp).fillMaxWidth().height(1.dp).background(if (bright) Color.Transparent else Color(0x1FFFFFFF)))
+            g.forEach { ItemRow(it, it.route == current, expanded, rowH, bright, onPos) }
+        }
+    }
+}
+
+@Composable
+private fun ItemRow(item: NavItem, selected: Boolean, expanded: Boolean, rowH: Dp, bright: Boolean, onPos: ((String, Float) -> Unit)?) {
+    val tint = if (bright || selected) Ink else Muted
+    Box(Modifier.fillMaxWidth().height(rowH).onGloballyPositioned { onPos?.invoke(item.route, it.positionInParent().y) }) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 1.dp).fillMaxWidth().height(34.dp).clip(RoundedCornerShape(9.dp))
-                .background(if (selected) Color(0x24FFFFFF) else Color.Transparent).clickable(onClick = onClick)
+            Modifier.padding(horizontal = 8.dp, vertical = 1.dp).fillMaxSize().clip(RoundedCornerShape(9.dp))
+                .background(if (selected && !bright) Color(0x24FFFFFF) else Color.Transparent)
                 .padding(horizontal = if (expanded) 12.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
@@ -79,7 +160,34 @@ private fun Item(item: NavItem, selected: Boolean, expanded: Boolean, onClick: (
             Icon24(item.icon, tint, 20.dp)
             if (expanded) Text(item.label, Modifier.padding(start = 12.dp), maxLines = 1, softWrap = false, fontSize = 15.sp, color = tint)
         }
-        if (selected) Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(16.dp).background(Ink, RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp)))
+        if (selected && !bright) Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(16.dp).background(Ink, RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp)))
+    }
+}
+
+/** Lensa kaca monokrom: kapsul bening dengan tepi terang; isinya salinan daftar yang diperbesar. */
+@Composable
+private fun Lens(lensY: State<Float>, g: Float, listW: Int, listH: Int, rowPx: Float, current: String, expanded: Boolean, rowH: Dp) {
+    val d = LocalDensity.current
+    val x = with(d) { 2.dp.toPx() }
+    val w = listW - with(d) { 4.dp.toPx() } + with(d) { 8.dp.toPx() } * g
+    val h = rowPx + with(d) { 14.dp.toPx() } * g
+    val shape = RoundedCornerShape(percent = 50)
+    Box(
+        Modifier
+            .offset { IntOffset(x.roundToInt(), (lensY.value - h / 2f).roundToInt()) }
+            .size(with(d) { w.toDp() }, with(d) { h.toDp() })
+            .graphicsLayer { alpha = g.coerceIn(0f, 1f) }
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0x3DFFFFFF), Color(0x14FFFFFF))))
+            .border(1.4.dp, Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0x33FFFFFF), Color(0x99FFFFFF))), shape),
+    ) {
+        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = 1f + 0.16f * g; scaleY = 1f + 0.16f * g }) {
+            ItemsColumn(
+                current, expanded, rowH, bright = true, onPos = null,
+                modifier = Modifier.requiredSize(with(d) { listW.toDp() }, with(d) { listH.toDp() })
+                    .offset { IntOffset(-x.roundToInt(), -(lensY.value - h / 2f).roundToInt()) },
+            )
+        }
     }
 }
 

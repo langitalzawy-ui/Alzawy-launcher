@@ -13,7 +13,9 @@ Fase aktual: **PHASE 2 (Java Runtime) sedang dikerjakan.** Kriteria PHASE 2 belu
 | Runtime Manager: unduh dari provider | NOT IMPLEMENTED | Belum ada sumber terverifikasi (URL dan checksum) |
 | Runtime Manager: hapus runtime | NOT IMPLEMENTED | |
 | JVM benar-benar jalan di Android | NOT IMPLEMENTED | Butuh arsip runtime arm64 dan uji di HP |
-| Layar Java, sidebar, dashboard, video latar | IMPLEMENTED | Terlihat di HP; sidebar versi baru belum dites di HP |
+| Layar Java, dashboard, video latar | IMPLEMENTED | Terlihat di HP |
+| Sidebar rel ikon + overlay | VERIFIED | Dites pemilik proyek di HP (buka-tutup berfungsi, sedikit patah) |
+| Lensa kaca sidebar, animasi buka-tutup baru | IMPLEMENTED | Belum dites di HP |
 | Layar Instance, Mod, Unduhan, Performa, Server, Pengaturan, Akun | NOT IMPLEMENTED | Hanya penanda fase |
 | Minecraft Engine, Game Execution | NOT IMPLEMENTED | |
 | Rilis ditandatangani | IMPLEMENTED | Workflow siap; menunggu secret keystore dari pemilik proyek |
@@ -24,4 +26,5 @@ Fase aktual: **PHASE 2 (Java Runtime) sedang dikerjakan.** Kriteria PHASE 2 belu
 - Belum ada benchmark (RAM, CPU, startup).
 
 ## Catatan perubahan
+- 0.4.0: efek lensa kaca di sidebar (tekan lalu geser, monokrom, haptic), animasi buka-tutup menu lewat graphicsLayer, daftar menu tanpa scroll dengan tinggi baris adaptif.
 - 0.3.0: sidebar rel ikon + overlay (perbaikan menu terpotong), kartu dashboard tidak terpotong, halaman dashboard bisa di-scroll, video loop 60 fps, ikon APK legacy.

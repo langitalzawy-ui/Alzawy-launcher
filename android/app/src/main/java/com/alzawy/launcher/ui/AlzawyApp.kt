@@ -1,11 +1,9 @@
 package com.alzawy.launcher.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -15,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.compose.NavHost
@@ -34,6 +34,8 @@ fun AlzawyApp() {
     val route = nav.currentBackStackEntryAsState().value?.destination?.route ?: "dashboard"
     // state menu ada di sini (bukan di panel) supaya bertahan saat pindah halaman dan saat layar diputar
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val progress = animateFloatAsState(if (menuOpen) 1f else 0f, tween(240, easing = FastOutSlowInEasing), label = "drawer")
+    var drawerW by remember { mutableIntStateOf(0) }
     val go = { r: String -> menuOpen = false; nav.navigate(r) { launchSingleTop = true; popUpTo("dashboard") } }
     Box(Modifier.fillMaxSize()) {
         GalaxyBackground()
@@ -50,10 +52,16 @@ fun AlzawyApp() {
                 soon.forEach { (r, t) -> composable(r) { Placeholder(t.first, t.second) } }
             }
         }
-        if (menuOpen) {
-            Box(Modifier.fillMaxSize().background(Color(0x80000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menuOpen = false })
-        }
-        AnimatedVisibility(menuOpen, enter = slideInHorizontally { -it } + fadeIn(), exit = slideOutHorizontally { -it } + fadeOut()) {
+        // scrim: alpha dianimasikan di fase gambar; hanya menangkap sentuhan saat menu terbuka
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = progress.value }.background(Color(0x80000000))
+                .then(if (menuOpen) Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menuOpen = false } else Modifier),
+        )
+        // drawer selalu tersusun dan digeser lewat graphicsLayer: tidak ada komposisi ulang saat animasi, jadi tidak patah-patah
+        Box(
+            Modifier.fillMaxHeight().onSizeChanged { drawerW = it.width }
+                .graphicsLayer { translationX = -(1f - progress.value) * (if (drawerW > 0) drawerW else 4000).toFloat() },
+        ) {
             SidebarPanel(route, expanded = true, onToggle = { menuOpen = false }, onSelect = go)
         }
         BackHandler(menuOpen) { menuOpen = false }
