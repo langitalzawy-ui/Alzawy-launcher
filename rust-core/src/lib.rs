@@ -1,5 +1,6 @@
 mod db;
 mod runtime;
+mod settings;
 
 use jni::objects::{JObject, JString};
 use jni::sys::jstring;
@@ -73,6 +74,29 @@ pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_import
 #[no_mangle]
 pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_listRuntimes(env: JNIEnv, _this: JObject) -> jstring {
     ret(&env, guarded(|| with_db(|c| runtime::list(c).unwrap_or_else(|e| format!("ERROR {e}")))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_removeRuntime(
+    mut env: JNIEnv, _this: JObject, id: jni::sys::jlong, dest_root: JString,
+) -> jstring {
+    let Some(d) = arg(&mut env, &dest_root) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| with_db(|c| match runtime::remove(c, id, Path::new(&d)) {
+        Ok(()) => "OK".into(),
+        Err(e) => format!("ERROR {e}"),
+    })))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_getSetting(mut env: JNIEnv, _this: JObject, key: JString, default: JString) -> jstring {
+    let (Some(k), Some(d)) = (arg(&mut env, &key), arg(&mut env, &default)) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| with_db(|c| settings::get(c, &k).ok().flatten().unwrap_or(d))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_setSetting(mut env: JNIEnv, _this: JObject, key: JString, value: JString) -> jstring {
+    let (Some(k), Some(v)) = (arg(&mut env, &key), arg(&mut env, &value)) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| with_db(|c| match settings::set(c, &k, &v) { Ok(()) => "OK".into(), Err(e) => format!("ERROR {e}") })))
 }
 
 #[cfg(test)]

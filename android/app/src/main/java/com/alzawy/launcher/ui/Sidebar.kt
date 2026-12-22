@@ -21,12 +21,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -164,13 +166,13 @@ private fun ItemRow(item: NavItem, selected: Boolean, expanded: Boolean, rowH: D
     }
 }
 
-/** Lensa kaca monokrom: kapsul bening dengan tepi terang; isinya salinan daftar yang diperbesar. */
+/** Lensa kaca monokrom: kapsul bening dengan tepi terang; isinya salinan daftar yang diperbesar dan sejajar dengan aslinya. */
 @Composable
 private fun Lens(lensY: State<Float>, g: Float, listW: Int, listH: Int, rowPx: Float, current: String, expanded: Boolean, rowH: Dp) {
     val d = LocalDensity.current
     val x = with(d) { 2.dp.toPx() }
     val w = listW - with(d) { 4.dp.toPx() } + with(d) { 8.dp.toPx() } * g
-    val h = rowPx + with(d) { 14.dp.toPx() } * g
+    val h = rowPx + with(d) { 10.dp.toPx() } * g
     val shape = RoundedCornerShape(percent = 50)
     Box(
         Modifier
@@ -184,8 +186,12 @@ private fun Lens(lensY: State<Float>, g: Float, listW: Int, listH: Int, rowPx: F
         Box(Modifier.fillMaxSize().graphicsLayer { scaleX = 1f + 0.16f * g; scaleY = 1f + 0.16f * g }) {
             ItemsColumn(
                 current, expanded, rowH, bright = true, onPos = null,
-                modifier = Modifier.requiredSize(with(d) { listW.toDp() }, with(d) { listH.toDp() })
-                    .offset { IntOffset(-x.roundToInt(), -(lensY.value - h / 2f).roundToInt()) },
+                // Penempatan manual: requiredSize/offset memusatkan isi yang lebih besar dari lensa, sehingga ikon
+                // di dalam lensa tidak sejajar dengan item aslinya. Di sini salinan ditaruh tepat di titik asal daftar.
+                modifier = Modifier.layout { measurable, _ ->
+                    val p = measurable.measure(Constraints.fixed(listW, listH))
+                    layout(w.roundToInt(), h.roundToInt()) { p.place(-x.roundToInt(), -(lensY.value - h / 2f).roundToInt()) }
+                },
             )
         }
     }

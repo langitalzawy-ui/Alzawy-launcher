@@ -69,11 +69,15 @@ pub fn inspect(dir: &Path) -> Result<RuntimeInfo, String> {
     Ok(RuntimeInfo { version, major, libjvm })
 }
 
-pub fn verify_sha256(path: &Path, expected: &str) -> Result<(), String> {
+pub fn sha256_file(path: &Path) -> Result<String, String> {
     let mut f = File::open(path).map_err(|e| e.to_string())?;
     let mut h = Sha256::new();
     io::copy(&mut f, &mut h).map_err(|e| e.to_string())?;
-    let got = format!("{:x}", h.finalize());
+    Ok(format!("{:x}", h.finalize()))
+}
+
+pub fn verify_sha256(path: &Path, expected: &str) -> Result<(), String> {
+    let got = sha256_file(path)?;
     if got.eq_ignore_ascii_case(expected.trim()) { Ok(()) } else { Err(format!("checksum tidak cocok (didapat {got})")) }
 }
 
@@ -117,8 +121,13 @@ fn only_child_dir(dir: &Path) -> Option<PathBuf> {
 
 /// Impor runtime dari arsip lokal. Gagal di tengah jalan tidak meninggalkan folder setengah jadi.
 pub fn import(conn: &Connection, archive: &Path, dest_root: &Path, sha256: &str, license: &str) -> Result<RuntimeInfo, String> {
-    if !sha256.trim().is_empty() {
-        verify_sha256(archive, sha256)?;
+    // checksum arsip selalu dihitung dan disimpan: dipakai juga untuk menolak impor ganda
+    let digest = sha256_file(archive)?;
+    if !sha256.trim().is_empty() && !digest.eq_ignore_ascii_case(sha256.trim()) {
+        return Err(format!("checksum tidak cocok (didapat {digest})"));
+    }
+    if let Ok(id) = conn.query_row("SELECT id FROM java_runtimes WHERE checksum=?1", [&digest], |r| r.get::<_, i64>(0)) {
+        return Err(format!("runtime ini sudah terpasang (id {id})"));
     }
     fs::create_dir_all(dest_root).map_err(|e| e.to_string())?;
     let tag = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
@@ -132,12 +141,29 @@ pub fn import(conn: &Connection, archive: &Path, dest_root: &Path, sha256: &str,
         fs::rename(&root, &final_dir).map_err(|e| e.to_string())?;
         conn.execute(
             "INSERT INTO java_runtimes(version, architecture, runtime_path, provider, checksum, license, validation_status) VALUES (?1,'aarch64',?2,'local-import',?3,?4,'structure_ok')",
-            params![info.version, final_dir.to_string_lossy(), sha256.trim(), license],
+            params![info.version, final_dir.to_string_lossy(), digest, license],
         ).map_err(|e| { let _ = fs::remove_dir_all(&final_dir); e.to_string() })?;
         Ok(info)
     })();
     let _ = fs::remove_dir_all(&tmp);
     result
+}
+
+/// Hapus runtime: folder dan barisnya. Menolak path di luar folder runtime launcher.
+pub fn remove(conn: &Connection, id: i64, root: &Path) -> Result<(), String> {
+    let path: String = conn
+        .query_row("SELECT runtime_path FROM java_runtimes WHERE id=?1", [id], |r| r.get(0))
+        .map_err(|_| "runtime tidak ditemukan".to_string())?;
+    if !Path::new(&path).starts_with(root) || Path::new(&path) == root {
+        return Err("lokasi runtime di luar folder runtime launcher, tidak dihapus".into());
+    }
+    match fs::remove_dir_all(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    conn.execute("DELETE FROM java_runtimes WHERE id=?1", [id]).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Satu baris per runtime: "id|versi|arsitektur|status".
@@ -208,6 +234,24 @@ mod tests {
         assert!(import(&c, &a, &d.join("r"), "00", "").unwrap_err().contains("checksum"));
         assert_eq!(list(&c).unwrap(), ""); // tidak ada yang tercatat
         assert!(fs::read_dir(d.join("r")).unwrap().next().is_none()); // tidak ada sisa folder
+    }
+
+    #[test]
+    fn impor_ganda_ditolak_dan_hapus_aman() {
+        let d = tmpdir("dup");
+        let a = d.join("rt.zip");
+        make_zip(&a, EM_AARCH64, false);
+        let c = crate::db::open(":memory:").unwrap();
+        let root = d.join("rts");
+        import(&c, &a, &root, "", "x").unwrap();
+        assert!(import(&c, &a, &root, "", "x").unwrap_err().contains("sudah terpasang"));
+        let dir = fs::read_dir(&root).unwrap().flatten().map(|e| e.path()).find(|p| p.is_dir()).unwrap();
+        remove(&c, 1, &root).unwrap();
+        assert!(!dir.exists());
+        assert_eq!(list(&c).unwrap(), "");
+        // path di luar folder runtime tidak boleh dihapus
+        c.execute("INSERT INTO java_runtimes(id, version, architecture, runtime_path, provider, validation_status) VALUES (99,'8','aarch64','/tmp/bukan-punya-kita','x','x')", []).unwrap();
+        assert!(remove(&c, 99, &root).unwrap_err().contains("di luar"));
     }
 
     #[test]

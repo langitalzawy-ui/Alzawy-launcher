@@ -11,4 +11,11 @@ object NativeBridge {
 
     /** Satu baris per runtime: "id|versi|arsitektur|status". */
     external fun listRuntimes(): String?
+
+    /** Hapus runtime (folder dan catatan). Hasil: "OK" / "ERROR ...". */
+    external fun removeRuntime(id: Long, destRoot: String): String?
+
+    /** Baca/simpan pengaturan di SQLite. getSetting mengembalikan default kalau belum ada. */
+    external fun getSetting(key: String, default: String): String?
+    external fun setSetting(key: String, value: String): String?
 }

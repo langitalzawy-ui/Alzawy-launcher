@@ -25,22 +25,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun Dashboard(onOpen: (String) -> Unit) {
+fun Dashboard(onOpen: (String) -> Unit, core: String) {
     val ctx = LocalContext.current
-    val dbPath = ctx.filesDir.resolve("alzawy.db").path
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "-" }
-    var status by remember { mutableStateOf("memuat…") }
     var runtimes by remember { mutableStateOf(0) }
-    LaunchedEffect(Unit) {
-        // runCatching juga menangkap UnsatisfiedLinkError kalau .so gagal dimuat
-        status = withContext(Dispatchers.IO) {
-            runCatching { NativeBridge.init(dbPath) ?: "ERROR hasil null" }.getOrElse { "ERROR ${it.message}" }
-        }
-        if (status.startsWith("OK")) {
-            runtimes = withContext(Dispatchers.IO) { NativeBridge.listRuntimes().orEmpty().lines().count { it.isNotBlank() } }
-        }
+    LaunchedEffect(core) {
+        if (core.startsWith("OK")) runtimes = withContext(Dispatchers.IO) { NativeBridge.listRuntimes().orEmpty().lines().count { it.isNotBlank() } }
     }
-    val coreOk = status.startsWith("OK")
+    val coreOk = core.startsWith("OK")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.padding(top = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

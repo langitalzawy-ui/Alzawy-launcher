@@ -4,7 +4,7 @@ Launcher Minecraft Java untuk Android: Kotlin + Jetpack Compose (UI), Rust (core
 
 ## Status: PHASE 1 selesai (terbukti jalan di HP), PHASE 2 sebagian
 Sudah: kerangka Android, Rust core + JNI, SQLite dengan migrasi, navigasi 10 layar, tema gelap, logging (Rust -> logcat).
-PHASE 2 (sebagian): Runtime Manager di Rust (impor .zip/.tar.xz, ekstraksi aman, cek ABI arm64, catat ke DB), layar Java Runtime. Belum: unduh runtime dari sumber, hapus runtime, uji JVM benar-benar jalan. Layout landscape, black hole digambar lewat kode.
+PHASE 2 (sebagian; lihat DEVELOPMENT_STATUS.md): Runtime Manager di Rust (impor .zip/.tar.xz, ekstraksi aman, cek ABI arm64, catat ke DB), layar Java Runtime. Belum: unduh runtime dari sumber, hapus runtime, uji JVM benar-benar jalan. Layout landscape, black hole digambar lewat kode.
 Belum: fitur lain (layar selain Dashboard hanya penanda fase).
 
 ## Build
