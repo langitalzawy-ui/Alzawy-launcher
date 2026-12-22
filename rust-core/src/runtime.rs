@@ -149,6 +149,14 @@ pub fn import(conn: &Connection, archive: &Path, dest_root: &Path, sha256: &str,
     result
 }
 
+/// Java 8 dari Pojav menyimpan jar utamanya sebagai .pack; tanpa unpack JVM tidak bisa start.
+pub fn ready_for_jvm(dir: &Path, info: &RuntimeInfo) -> Result<(), String> {
+    if info.major <= 8 && !dir.join("lib/rt.jar").exists() {
+        return Err("runtime Java 8 ini masih berformat .pack (rt.jar.pack); unpack belum didukung".into());
+    }
+    Ok(())
+}
+
 /// Hapus runtime: folder dan barisnya. Menolak path di luar folder runtime launcher.
 pub fn remove(conn: &Connection, id: i64, root: &Path) -> Result<(), String> {
     let path: String = conn

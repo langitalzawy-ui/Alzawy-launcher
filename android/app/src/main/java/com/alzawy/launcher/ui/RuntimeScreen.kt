@@ -1,6 +1,9 @@
 package com.alzawy.launcher.ui
 
 import android.content.Context
+import android.content.Intent
+import com.alzawy.launcher.JvmProbeService
+import java.io.File
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,6 +55,25 @@ fun RuntimeScreen() {
     var confirm by remember { mutableStateOf<Long?>(null) }
     suspend fun reload() { list = withContext(Dispatchers.IO) { runCatching { NativeBridge.listRuntimes().orEmpty() }.getOrDefault("") } }
     LaunchedEffect(Unit) { reload() }
+    // Uji JVM: service di proses terpisah menulis hasil ke jvm-probe/result.txt lalu proses itu dibunuh
+    val probe: (Long) -> Unit = { id ->
+        scope.launch {
+            busy = true
+            msg = "Menguji JVM… (maks. 45 detik)"
+            msg = withContext(Dispatchers.IO) {
+                val dir = ctx.filesDir.resolve("jvm-probe").apply { deleteRecursively(); mkdirs() }
+                ctx.startService(Intent(ctx, JvmProbeService::class.java).putExtra("id", id))
+                val res = File(dir, "result.txt")
+                var waited = 0
+                while (res.length() == 0L && waited < 45_000) { Thread.sleep(500); waited += 500 }
+                fun tail(f: File) = if (f.exists()) f.readText().takeLast(500) else ""
+                if (res.length() > 0L) res.readText()
+                else "ERROR proses uji JVM berhenti tanpa hasil (kemungkinan crash). Log: ${tail(File(dir, "jvm.log"))} ${tail(File(dir, "hs_err.log"))}".trim()
+            }
+            reload()
+            busy = false
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             busy = true
@@ -65,7 +87,7 @@ fun RuntimeScreen() {
         Column(Modifier.widthIn(max = 620.dp).glass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Impor runtime", fontSize = 19.sp)
             Text(
-                "Pilih arsip runtime Java untuk Android arm64 (.zip atau .tar.xz). Launcher memeriksa struktur dan arsitekturnya. JVM belum diuji jalan di tahap ini.",
+                "Pilih arsip runtime Java untuk Android arm64 (.zip atau .tar.xz). Launcher memeriksa struktur dan arsitekturnya. Tombol "Uji JVM" menjalankan JVM sungguhan di proses terpisah.",
                 fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) { Text(if (busy) "Memproses…" else "Pilih arsip runtime") }
@@ -93,6 +115,7 @@ fun RuntimeScreen() {
                         }
                         TextAction("Batal", Silver) { confirm = null }
                     } else if (id != null) {
+                        TextAction("Uji JVM", Silver) { if (!busy) probe(id) }
                         TextAction("Hapus", Muted) { confirm = id }
                     }
                 }

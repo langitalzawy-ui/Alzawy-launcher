@@ -1,5 +1,6 @@
 package com.alzawy.launcher.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -16,6 +17,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,6 +41,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alzawy.launcher.R
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -90,6 +98,8 @@ private fun LogoRow(expanded: Boolean, onToggle: () -> Unit) = Row(
 /**
  * Daftar menu dengan efek lensa kaca: tekan lalu geser (jari atau mouse), lensa mengikuti dengan pegas dan
  * membesarkan ikon di bawahnya; lepas untuk memilih item terdekat. Ketukan singkat juga memilih item.
+ * Item asli dipotong di bawah lensa supaya isi lensa hanya satu lapis (tidak kembar). Posisi dan ukuran lensa
+ * hanya dibaca di fase layout/gambar, jadi menggeser jari tidak memicu komposisi ulang.
  */
 @Composable
 private fun NavList(current: String, expanded: Boolean, rowH: Dp, onSelect: (String) -> Unit, modifier: Modifier) {
@@ -99,7 +109,7 @@ private fun NavList(current: String, expanded: Boolean, rowH: Dp, onSelect: (Str
     var listW by remember { mutableIntStateOf(0) }
     var listH by remember { mutableIntStateOf(0) }
     var pressed by remember { mutableStateOf(false) }
-    var fingerY by remember { mutableFloatStateOf(0f) }
+    val fingerY = remember { mutableFloatStateOf(0f) }
     var anchor by remember { mutableStateOf<String?>(null) }
     val rowPx = with(density) { rowH.toPx() }
     val curState by rememberUpdatedState(current)
@@ -108,22 +118,28 @@ private fun NavList(current: String, expanded: Boolean, rowH: Dp, onSelect: (Str
     fun centerOf(route: String) = (tops[route] ?: 0f) + rowPx / 2f
     fun nearest(y: Float) = allItems.minByOrNull { abs(centerOf(it.route) - y) }!!.route
 
-    val targetY = if (pressed) fingerY.coerceIn(centerOf(allItems.first().route), centerOf(allItems.last().route)) else centerOf(anchor ?: current)
-    val lensY = animateFloatAsState(targetY, spring(0.72f, 380f), label = "lensY")
-    val grow = animateFloatAsState(if (pressed) 1f else 0f, spring(0.62f, 520f), label = "lensGrow")
+    val lensY = remember { Animatable(0f) }
+    LaunchedEffect(rowPx) {
+        snapshotFlow {
+            if (pressed) fingerY.floatValue.coerceIn(centerOf(allItems.first().route), centerOf(allItems.last().route))
+            else centerOf(anchor ?: curState)
+        }.collectLatest { lensY.animateTo(it, spring(0.8f, 450f)) }
+    }
+    val grow = animateFloatAsState(if (pressed) 1f else 0f, spring(0.7f, 500f), label = "lensGrow")
+    val lensVisible by remember { derivedStateOf { grow.value > 0.01f } }
 
     Box(
         modifier.fillMaxWidth().pointerInput(rowPx) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 pressed = true
-                fingerY = down.position.y
-                var hover = nearest(fingerY)
+                fingerY.floatValue = down.position.y
+                var hover = nearest(down.position.y)
                 while (true) {
                     val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                     if (!c.pressed) break
-                    fingerY = c.position.y
-                    val n = nearest(fingerY)
+                    fingerY.floatValue = c.position.y
+                    val n = nearest(c.position.y)
                     if (n != hover) { hover = n; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
                     c.consume()
                 }
@@ -133,8 +149,21 @@ private fun NavList(current: String, expanded: Boolean, rowH: Dp, onSelect: (Str
             }
         },
     ) {
-        ItemsColumn(current, expanded, rowH, bright = false, onPos = { r, y -> tops[r] = y }, modifier = Modifier.onGloballyPositioned { listW = it.size.width; listH = it.size.height })
-        if (grow.value > 0.01f && listW > 0) Lens(lensY, grow.value, listW, listH, rowPx, current, expanded, rowH)
+        ItemsColumn(
+            current, expanded, rowH, bright = false, onPos = { r, y -> tops[r] = y },
+            modifier = Modifier.onGloballyPositioned { listW = it.size.width; listH = it.size.height }.drawWithContent {
+                val g = grow.value
+                if (g > 0.01f) {
+                    val w = size.width - 4.dp.toPx() + 8.dp.toPx() * g
+                    val h = rowPx + 10.dp.toPx() * g
+                    val l = 2.dp.toPx()
+                    val t = lensY.value - h / 2f
+                    val cut = Path().apply { addRoundRect(RoundRect(l, t, l + w, t + h, CornerRadius(h / 2f))) }
+                    clipPath(cut, ClipOp.Difference) { this@drawWithContent.drawContent() }
+                } else drawContent()
+            },
+        )
+        if (lensVisible && listW > 0) Lens(lensY.asState(), grow, listW, listH, rowPx, current, expanded, rowH)
     }
 }
 
@@ -168,29 +197,32 @@ private fun ItemRow(item: NavItem, selected: Boolean, expanded: Boolean, rowH: D
 
 /** Lensa kaca monokrom: kapsul bening dengan tepi terang; isinya salinan daftar yang diperbesar dan sejajar dengan aslinya. */
 @Composable
-private fun Lens(lensY: State<Float>, g: Float, listW: Int, listH: Int, rowPx: Float, current: String, expanded: Boolean, rowH: Dp) {
-    val d = LocalDensity.current
-    val x = with(d) { 2.dp.toPx() }
-    val w = listW - with(d) { 4.dp.toPx() } + with(d) { 8.dp.toPx() } * g
-    val h = rowPx + with(d) { 10.dp.toPx() } * g
+private fun Lens(lensY: State<Float>, grow: State<Float>, listW: Int, listH: Int, rowPx: Float, current: String, expanded: Boolean, rowH: Dp) {
     val shape = RoundedCornerShape(percent = 50)
     Box(
         Modifier
-            .offset { IntOffset(x.roundToInt(), (lensY.value - h / 2f).roundToInt()) }
-            .size(with(d) { w.toDp() }, with(d) { h.toDp() })
-            .graphicsLayer { alpha = g.coerceIn(0f, 1f) }
+            .layout { measurable, _ ->
+                val g = grow.value
+                val w = (listW - 4.dp.toPx() + 8.dp.toPx() * g).roundToInt()
+                val h = (rowPx + 10.dp.toPx() * g).roundToInt()
+                val p = measurable.measure(Constraints.fixed(w, h))
+                layout(w, h) { p.place(2.dp.roundToPx(), (lensY.value - h / 2f).roundToInt()) }
+            }
+            .graphicsLayer { alpha = grow.value.coerceIn(0f, 1f) }
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0x3DFFFFFF), Color(0x14FFFFFF))))
+            .background(Brush.verticalGradient(listOf(Color(0x33FFFFFF), Color(0x12FFFFFF))))
             .border(1.4.dp, Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0x33FFFFFF), Color(0x99FFFFFF))), shape),
     ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = 1f + 0.16f * g; scaleY = 1f + 0.16f * g }) {
+        Box(Modifier.fillMaxSize().graphicsLayer { val sc = 1f + 0.16f * grow.value; scaleX = sc; scaleY = sc }) {
             ItemsColumn(
                 current, expanded, rowH, bright = true, onPos = null,
-                // Penempatan manual: requiredSize/offset memusatkan isi yang lebih besar dari lensa, sehingga ikon
-                // di dalam lensa tidak sejajar dengan item aslinya. Di sini salinan ditaruh tepat di titik asal daftar.
-                modifier = Modifier.layout { measurable, _ ->
-                    val p = measurable.measure(Constraints.fixed(listW, listH))
-                    layout(w.roundToInt(), h.roundToInt()) { p.place(-x.roundToInt(), -(lensY.value - h / 2f).roundToInt()) }
+                // Penempatan manual: requiredSize/offset memusatkan isi yang lebih besar dari lensa sehingga ikon tidak sejajar.
+                modifier = Modifier.layout { m, _ ->
+                    val g = grow.value
+                    val w = (listW - 4.dp.toPx() + 8.dp.toPx() * g).roundToInt()
+                    val h = (rowPx + 10.dp.toPx() * g).roundToInt()
+                    val p = m.measure(Constraints.fixed(listW, listH))
+                    layout(w, h) { p.place(-2.dp.roundToPx(), -(lensY.value - h / 2f).roundToInt()) }
                 },
             )
         }

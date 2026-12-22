@@ -12,7 +12,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.4.1"
+        versionName = "0.5.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     // Rilis ditandatangani kalau KEYSTORE_FILE di-set (CI mengisinya dari GitHub Secrets)
@@ -50,4 +50,11 @@ val cargoBuild by tasks.registering(Exec::class) {
     workingDir = rootProject.file("rust-core")
     commandLine("cargo", "ndk", "-t", "arm64-v8a", "-o", layout.projectDirectory.dir("src/main/jniLibs").asFile.path, "build", "--release")
 }
-tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(cargoBuild) }
+// JRE 25 (dan libjvm-nya) butuh libc++_shared.so, tidak ada di sistem Android: disertakan dari NDK ke APK
+val copyCppShared by tasks.registering(Copy::class) {
+    val ndk = System.getenv("ANDROID_NDK_HOME") ?: System.getenv("ANDROID_NDK_ROOT") ?: ""
+    onlyIf { ndk.isNotEmpty() }
+    from("$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so")
+    into(layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a"))
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(cargoBuild, copyCppShared) }

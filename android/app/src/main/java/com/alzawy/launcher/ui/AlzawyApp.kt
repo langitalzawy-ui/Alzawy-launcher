@@ -29,8 +29,7 @@ import kotlinx.coroutines.withContext
 
 // route -> (judul, fase tempat fitur dikerjakan)
 private val soon = mapOf(
-    "instances" to ("Instance" to 5), "mods" to ("Mod & Modpack" to 6), "downloads" to ("Unduhan" to 3),
-    "performance" to ("Performa" to 7), "servers" to ("Server" to 7), "accounts" to ("Akun" to 7),
+    "instances" to ("Instance" to 5), "mods" to ("Mod & Modpack" to 6),     "performance" to ("Performa" to 7), "servers" to ("Server" to 7), "accounts" to ("Akun" to 7),
 )
 
 @Composable
@@ -68,6 +67,7 @@ fun AlzawyApp() {
             ) {
                 composable("dashboard") { Dashboard(go, core) }
                 composable("runtime") { RuntimeScreen() }
+                composable("downloads") { DownloadsScreen() }
                 composable("settings") {
                     SettingsScreen(animated ?: true) { v ->
                         animated = v

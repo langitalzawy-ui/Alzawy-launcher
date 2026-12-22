@@ -1,6 +1,8 @@
 mod db;
+mod jvm;
 mod runtime;
 mod settings;
+mod versions;
 
 use jni::objects::{JObject, JString};
 use jni::sys::jstring;
@@ -97,6 +99,36 @@ pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_getSet
 pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_setSetting(mut env: JNIEnv, _this: JObject, key: JString, value: JString) -> jstring {
     let (Some(k), Some(v)) = (arg(&mut env, &key), arg(&mut env, &value)) else { return std::ptr::null_mut() };
     ret(&env, guarded(|| with_db(|c| match settings::set(c, &k, &v) { Ok(()) => "OK".into(), Err(e) => format!("ERROR {e}") })))
+}
+
+/// Uji start JVM untuk runtime `id`. Jalankan hanya di proses terpisah (lihat jvm.rs).
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_probeJvm(mut env: JNIEnv, _this: JObject, id: jni::sys::jlong, work_dir: JString) -> jstring {
+    let Some(w) = arg(&mut env, &work_dir) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| with_db(|c| {
+        let path: String = match c.query_row("SELECT runtime_path FROM java_runtimes WHERE id=?1", [id], |r| r.get(0)) {
+            Ok(p) => p,
+            Err(_) => return "ERROR runtime tidak ditemukan".into(),
+        };
+        let dir = Path::new(&path);
+        let work = Path::new(&w);
+        let result = runtime::inspect(dir)
+            .and_then(|info| runtime::ready_for_jvm(dir, &info).map(|_| info))
+            .and_then(|info| jvm::start_and_probe(&info.libjvm, dir, work, Some(&work.join("jvm.log"))));
+        match result {
+            Ok(msg) => {
+                let _ = c.execute("UPDATE java_runtimes SET validation_status='jvm_ok' WHERE id=?1", [id]);
+                msg
+            }
+            Err(e) => format!("ERROR {e}"),
+        }
+    })))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_listVersions(mut env: JNIEnv, _this: JObject, json: JString, since: JString, kind: JString) -> jstring {
+    let (Some(j), Some(s), Some(k)) = (arg(&mut env, &json), arg(&mut env, &since), arg(&mut env, &kind)) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| versions::list(&j, &s, &k).unwrap_or_else(|e| format!("ERROR {e}"))))
 }
 
 #[cfg(test)]

@@ -18,4 +18,10 @@ object NativeBridge {
     /** Baca/simpan pengaturan di SQLite. getSetting mengembalikan default kalau belum ada. */
     external fun getSetting(key: String, default: String): String?
     external fun setSetting(key: String, value: String): String?
+
+    /** Uji start JVM untuk runtime id. HANYA dipanggil dari proses terpisah (JvmProbeService). */
+    external fun probeJvm(id: Long, workDir: String): String?
+
+    /** Baris "id|type|releaseTime" dari manifest versi Minecraft, disaring waktu rilis dan jenis (release/snapshot/all). */
+    external fun listVersions(json: String, since: String, kind: String): String?
 }
