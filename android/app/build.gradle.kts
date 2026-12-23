@@ -11,8 +11,8 @@ android {
         applicationId = "com.alzawy.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.6.0"
+        versionCode = 1
+        versionName = "0.5.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     // Rilis ditandatangani kalau KEYSTORE_FILE di-set (CI mengisinya dari GitHub Secrets)

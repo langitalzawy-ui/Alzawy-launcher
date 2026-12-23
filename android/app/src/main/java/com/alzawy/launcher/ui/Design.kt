@@ -10,14 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -53,20 +47,9 @@ fun ScreenTitle(text: String) = Text(text, style = TextStyle(fontFamily = Michro
  */
 @Composable
 fun GalaxyBackground(animated: Boolean) {
-    // Video dipasang setelah frame pertama + jeda singkat: UI tampil & bisa disentuh lebih dulu,
-    // puncak RAM saat startup lebih rendah (decoder MediaPlayer tidak ikut berebut di frame pertama).
-    var videoReady by remember { mutableStateOf(false) }
-    LaunchedEffect(animated) {
-        videoReady = false
-        if (animated) {
-            withFrameNanos { }
-            delay(250)
-            videoReady = true
-        }
-    }
     Box(Modifier.fillMaxSize().background(Color(0xFF070809))) {
         Image(painterResource(R.drawable.bg_galaxy_still), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        if (animated && videoReady) VideoLayer()
+        if (animated) VideoLayer()
         // gelapkan sisi kiri supaya teks tetap terbaca
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0.0f to Color(0x99070809), 0.45f to Color(0x33070809), 1.0f to Color.Transparent)))
     }

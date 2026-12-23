@@ -3,12 +3,10 @@
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 const EM_AARCH64: u16 = 183;
-/// Buffer besar untuk hash/ekstrak: mengurangi syscall baca-tulis secara signifikan.
-const IO_BUF: usize = 256 * 1024;
 
 #[derive(Debug)]
 pub struct RuntimeInfo {
@@ -74,16 +72,7 @@ pub fn inspect(dir: &Path) -> Result<RuntimeInfo, String> {
 pub fn sha256_file(path: &Path) -> Result<String, String> {
     let mut f = File::open(path).map_err(|e| e.to_string())?;
     let mut h = Sha256::new();
-    let mut buf = vec![0u8; IO_BUF];
-    loop {
-        let n = match f.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e.to_string()),
-        };
-        h.update(&buf[..n]);
-    }
+    io::copy(&mut f, &mut h).map_err(|e| e.to_string())?;
     Ok(format!("{:x}", h.finalize()))
 }
 
@@ -99,68 +88,24 @@ fn extract(archive: &Path, dest: &Path) -> Result<(), String> {
     let f = File::open(archive).map_err(|e| e.to_string())?;
     if magic.starts_with(b"PK") {
         let mut z = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
-        let mut buf = vec![0u8; IO_BUF];
-        let mut dirs: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
         for i in 0..z.len() {
             let mut e = z.by_index(i).map_err(|e| e.to_string())?;
             let Some(rel) = e.enclosed_name() else { continue }; // buang "../" dan path absolut
             let out = dest.join(rel);
             if e.is_dir() {
-                if dirs.insert(out.clone()) {
-                    fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-                }
+                fs::create_dir_all(&out).map_err(|e| e.to_string())?;
             } else {
-                if let Some(p) = out.parent() {
-                    if dirs.insert(p.to_path_buf()) {
-                        fs::create_dir_all(p).map_err(|e| e.to_string())?;
-                    }
-                }
-                let mut o = File::create(&out).map_err(|e| e.to_string())?;
-                loop {
-                    let n = match e.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(n) => n,
-                        Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(err) => return Err(err.to_string()),
-                    };
-                    o.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-                }
+                if let Some(p) = out.parent() { fs::create_dir_all(p).map_err(|e| e.to_string())?; }
+                io::copy(&mut e, &mut File::create(&out).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             }
         }
         Ok(())
     } else if magic.starts_with(&[0xFD, b'7', b'z', b'X', b'Z']) {
         // tar::unpack_in menolak entri yang keluar dari folder tujuan
-        let dec = liblzma::bufread::XzDecoder::new_parallel(io::BufReader::with_capacity(IO_BUF, f));
-        let mut t = tar::Archive::new(dec);
-        let mut buf = vec![0u8; IO_BUF];
+        let mut t = tar::Archive::new(xz2::read::XzDecoder::new(f));
         for e in t.entries().map_err(|e| e.to_string())? {
             let mut e = e.map_err(|e| e.to_string())?;
-            let kind = e.header().entry_type();
-            if kind.is_dir() || kind.is_symlink() || kind.is_hard_link() {
-                e.unpack_in(dest).map_err(|e| e.to_string())?;
-                continue;
-            }
-            // File biasa: validasi path dengan aturan tar crate, lalu salin dengan buffer besar.
-            let rel = e.path().map_err(|e| e.to_string())?.into_owned();
-            if rel.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
-                continue; // tolak path absolut / ".."
-            }
-            let out = dest.join(&rel);
-            if let Some(p) = out.parent() { fs::create_dir_all(p).map_err(|e| e.to_string())?; }
-            let mut o = File::create(&out).map_err(|e| e.to_string())?;
-            loop {
-                let n = match e.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => n,
-                    Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(err) => return Err(err.to_string()),
-                };
-                o.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-            }
-            if let Ok(mode) = e.header().mode() {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(&out, fs::Permissions::from_mode(mode & 0o777));
-            }
+            e.unpack_in(dest).map_err(|e| e.to_string())?;
         }
         Ok(())
     } else {
@@ -321,7 +266,7 @@ mod tests {
     fn impor_tar_xz() {
         let d = tmpdir("txz");
         let a = d.join("rt.tar.xz");
-        let mut t = tar::Builder::new(liblzma::write::XzEncoder::new(File::create(&a).unwrap(), 1));
+        let mut t = tar::Builder::new(xz2::write::XzEncoder::new(File::create(&a).unwrap(), 1));
         for (name, data) in [("release", b"JAVA_VERSION=\"1.8.0_302\"\n".to_vec()), ("lib/aarch64/server/libjvm.so", fake_elf(EM_AARCH64))] {
             let mut h = tar::Header::new_gnu();
             h.set_size(data.len() as u64);
