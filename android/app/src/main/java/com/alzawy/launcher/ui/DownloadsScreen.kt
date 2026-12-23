@@ -12,8 +12,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alzawy.launcher.Installer
+import com.alzawy.launcher.JvmProbeService
 import com.alzawy.launcher.nativebridge.NativeBridge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -46,6 +48,8 @@ fun DownloadsScreen() {
     val ctx = LocalContext.current
     var kind by remember { mutableStateOf("release") }
     var rows by remember { mutableStateOf<List<List<String>>>(emptyList()) }
+    var check by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     var note by remember { mutableStateOf("Memuat daftar versi…") }
     LaunchedEffect(kind) {
         val (r, n) = withContext(Dispatchers.IO) { runCatching { loadVersions(ctx.filesDir.resolve("version_manifest.json"), kind) }.getOrElse { emptyList<List<String>>() to "ERROR ${it.message}" } }
@@ -65,6 +69,7 @@ fun DownloadsScreen() {
             Text(Installer.status, fontSize = 15.sp, color = if (Installer.status.startsWith("ERROR")) Crimson else Silver)
             if (Installer.busyId != null) Text("Batalkan", Modifier.clickable { Installer.cancel() }.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 15.sp, color = Ink)
         }
+        if (check.isNotEmpty()) Text(check, fontSize = 14.sp, color = if (check.startsWith("ERROR")) Crimson else Silver)
         LazyColumn(Modifier.weight(1f).widthIn(max = 620.dp).fillMaxWidth().glass()) {
             items(rows) { r ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -72,7 +77,18 @@ fun DownloadsScreen() {
                     Text(r.getOrNull(1) ?: "", fontSize = 13.sp, color = Muted)
                     val root = ctx.filesDir.resolve("minecraft")
                     val busy = Installer.busyId
-                    val label = if (busy == r[0]) "Mengunduh…" else if (Installer.isInstalled(root, r[0])) "Terpasang" else "Pasang"
+                    val installed = Installer.isInstalled(root, r[0])
+                    if (installed && busy != r[0]) Text(
+                        "Cek game",
+                        Modifier.clickable(enabled = !check.startsWith("Memeriksa")) {
+                            scope.launch {
+                                check = "Memeriksa ${r[0]}…"
+                                check = withContext(Dispatchers.IO) { JvmProbeService.run(ctx) { putExtra("version", r[0]) } }
+                            }
+                        }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                        fontSize = 15.sp, color = Ink,
+                    )
+                    val label = if (busy == r[0]) "Mengunduh…" else if (installed) "Terpasang" else "Pasang"
                     Text(
                         label,
                         Modifier.clickable(enabled = busy == null && label == "Pasang" && r.size >= 4) { Installer.start(root, r[0], r[3]) }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),

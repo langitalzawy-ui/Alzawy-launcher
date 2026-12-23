@@ -57,6 +57,23 @@ pub fn plan(id: &str, json: &str) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
+/// Dari versi yang sudah terpasang: (classpath, kelas utama, versi Java minimum). Gagal kalau ada jar yang hilang.
+pub fn game_classpath(root: &Path, id: &str) -> Result<(String, String, u32), String> {
+    if !safe(id) || id.contains('/') {
+        return Err("id versi tidak valid".into());
+    }
+    let json = std::fs::read_to_string(root.join(format!("versions/{id}/{id}.json"))).map_err(|_| "versi belum terpasang")?;
+    let v: Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    let jars: Vec<_> = plan(id, &json)?.lines().filter_map(|l| l.split('|').nth(2)).filter(|p| p.ends_with(".jar")).map(|p| root.join(p)).collect();
+    let missing = jars.iter().filter(|p| !p.is_file()).count();
+    if missing > 0 {
+        return Err(format!("{missing} berkas jar hilang, pasang ulang versinya"));
+    }
+    let cp = jars.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join(":");
+    let main = v["mainClass"].as_str().ok_or("mainClass tidak ada")?.to_string();
+    Ok((cp, main, v["javaVersion"]["majorVersion"].as_u64().unwrap_or(8) as u32))
+}
+
 pub fn plan_assets(json: &str) -> Result<String, String> {
     let v: Value = serde_json::from_str(json).map_err(|e| format!("asset index tidak valid: {e}"))?;
     let mut uniq = BTreeMap::new(); // beberapa nama bisa menunjuk berkas yang sama
@@ -89,6 +106,18 @@ mod tests {
         assert!(p.contains("libraries/a/a.jar") && !p.contains("m.jar") && !p.contains("n.jar"));
         assert!(plan("1.21", &json(lib("e:e:1", "../../x.jar", ""))).unwrap_err().contains("berbahaya"));
         assert!(plan("../x", &ok).is_err());
+    }
+
+    #[test]
+    fn classpath_versi_terpasang() {
+        let root = std::env::temp_dir().join(format!("cp-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("versions/t")).unwrap();
+        let f = format!(r#"{{"sha1":"{H}","size":3,"url":"https://x/y"}}"#);
+        std::fs::write(root.join("versions/t/t.json"), format!(r#"{{"mainClass":"a.Main","javaVersion":{{"majorVersion":21}},"downloads":{{"client":{f}}},"assetIndex":{{"id":"1","sha1":"{H}","size":3,"url":"https://x/i"}},"libraries":[]}}"#)).unwrap();
+        assert!(game_classpath(&root, "t").unwrap_err().contains("hilang"));
+        std::fs::write(root.join("versions/t/t.jar"), "x").unwrap();
+        let (cp, main, java) = game_classpath(&root, "t").unwrap();
+        assert!(cp.ends_with("t.jar") && main == "a.Main" && java == 21);
     }
 
     #[test]

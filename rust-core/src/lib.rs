@@ -115,7 +115,7 @@ pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_probeJ
         let work = Path::new(&w);
         let result = runtime::inspect(dir)
             .and_then(|info| runtime::ready_for_jvm(dir, &info).map(|_| info))
-            .and_then(|info| jvm::start_and_probe(&info.libjvm, dir, work, Some(&work.join("jvm.log"))));
+            .and_then(|info| jvm::start_and_probe(&info.libjvm, dir, work, Some(&work.join("jvm.log")), None));
         match result {
             Ok(msg) => {
                 let _ = c.execute("UPDATE java_runtimes SET validation_status='jvm_ok' WHERE id=?1", [id]);
@@ -148,6 +148,26 @@ pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_planAs
 pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_verifySha1(mut env: JNIEnv, _this: JObject, path: JString, sha1: JString) -> jni::sys::jboolean {
     let (Some(p), Some(h)) = (arg(&mut env, &path), arg(&mut env, &sha1)) else { return 0 };
     catch_unwind(|| install::sha1_matches(Path::new(&p), &h)).unwrap_or(false) as jni::sys::jboolean
+}
+
+/// Muat kelas utama versi terpasang dengan runtime yang sudah `jvm_ok`. Hanya di proses terpisah.
+fn check_game(c: &Connection, root: &Path, id: &str, work: &Path) -> Result<String, String> {
+    let (cp, main, java) = install::game_classpath(root, id)?;
+    let mut st = c.prepare("SELECT runtime_path FROM java_runtimes WHERE validation_status='jvm_ok'").map_err(|e| e.to_string())?;
+    let paths: Vec<String> = st.query_map([], |r| r.get(0)).map_err(|e| e.to_string())?.flatten().collect();
+    let (dir, info) = paths
+        .iter()
+        .filter_map(|p| runtime::inspect(Path::new(p)).ok().map(|i| (Path::new(p), i)))
+        .filter(|(_, i)| runtime::compatible(i.major, java))
+        .min_by_key(|(_, i)| i.major)
+        .ok_or_else(|| format!("butuh runtime Java {java} yang sudah lolos Uji JVM"))?;
+    jvm::start_and_probe(&info.libjvm, dir, work, Some(&work.join("jvm.log")), Some((cp, main)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_checkGame(mut env: JNIEnv, _this: JObject, root: JString, id: JString, work_dir: JString) -> jstring {
+    let (Some(r), Some(i), Some(w)) = (arg(&mut env, &root), arg(&mut env, &id), arg(&mut env, &work_dir)) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| with_db(|c| check_game(c, Path::new(&r), &i, Path::new(&w)).unwrap_or_else(|e| format!("ERROR {e}")))))
 }
 
 #[cfg(test)]

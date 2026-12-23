@@ -11,12 +11,13 @@ type CreateVm = unsafe extern "system" fn(*mut *mut JavaVM, *mut *mut c_void, *m
 
 /// Mengembalikan "OK Java <versi> (<nama VM>, <arsitektur>)" atau pesan galat.
 /// `log`: kalau diisi, stdout dan stderr proses dialihkan ke file ini (output HotSpot tidak muncul di logcat).
-pub fn start_and_probe(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>) -> Result<String, String> {
+/// `game`: (classpath, kelas utama). Kalau diisi, kelas utama ikut dimuat untuk membuktikan classpath benar.
+pub fn start_and_probe(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>, game: Option<(String, String)>) -> Result<String, String> {
     let (lj, jh, tm, lg) = (libjvm.to_owned(), java_home.to_owned(), tmp.to_owned(), log.map(|p| p.to_owned()));
     // thread sendiri dengan stack besar; HotSpot memakai thread pemanggil sebagai thread utama
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(move || unsafe { run(&lj, &jh, &tm, lg.as_deref()) })
+        .spawn(move || unsafe { run(&lj, &jh, &tm, lg.as_deref(), game) })
         .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "thread uji JVM panic".to_string())?
@@ -27,7 +28,7 @@ unsafe fn dl_error() -> String {
     if e.is_null() { "tidak diketahui".into() } else { CStr::from_ptr(e).to_string_lossy().into_owned() }
 }
 
-unsafe fn run(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>) -> Result<String, String> {
+unsafe fn run(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>, game: Option<(String, String)>) -> Result<String, String> {
     if let Some(l) = log {
         if let Ok(c) = CString::new(l.to_string_lossy().as_bytes()) {
             let fd = libc::open(c.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);
@@ -49,7 +50,7 @@ unsafe fn run(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>) -
     }
     let create: CreateVm = std::mem::transmute(sym);
 
-    let opts = [
+    let mut opts = vec![
         format!("-Djava.home={}", java_home.display()),
         format!("-Djava.io.tmpdir={}", tmp.display()),
         format!("-XX:ErrorFile={}/hs_err.log", tmp.display()),
@@ -59,6 +60,9 @@ unsafe fn run(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>) -
         "-XX:-UsePerfData".into(), // Android tidak punya /tmp untuk hsperfdata
         "-XX:+UseSerialGC".into(),
     ];
+    if let Some((cp, _)) = &game {
+        opts.push(format!("-Djava.class.path={cp}"));
+    }
     let cstrs: Vec<CString> = opts.iter().map(|s: &String| CString::new(s.as_str()).unwrap()).collect();
     let mut options: Vec<JavaVMOption> = cstrs
         .iter()
@@ -75,7 +79,15 @@ unsafe fn run(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>) -
     let ver = prop(&mut env, "java.version")?;
     let name = prop(&mut env, "java.vm.name")?;
     let arch = prop(&mut env, "os.arch")?;
-    Ok(format!("OK Java {ver} ({name}, {arch})"))
+    let mut out = format!("OK Java {ver} ({name}, {arch})");
+    if let Some((cp, main)) = &game {
+        if env.find_class(main.replace('.', "/")).is_err() {
+            let _ = env.exception_describe(); // tercatat di jvm.log
+            return Err(format!("kelas {main} gagal dimuat (lihat jvm.log)"));
+        }
+        out += &format!("; kelas {main} termuat, classpath {} berkas", cp.split(':').count());
+    }
+    Ok(out)
 }
 
 fn prop(env: &mut JNIEnv, key: &str) -> Result<String, String> {
@@ -104,7 +116,7 @@ mod tests {
             return;
         }
         let tmp = std::env::temp_dir();
-        let r = super::start_and_probe(&libjvm, home, &tmp, None).unwrap();
-        assert!(r.starts_with("OK Java 21"), "{r}");
+        let r = super::start_and_probe(&libjvm, home, &tmp, None, Some(("/tidak/ada.jar".into(), "java.util.ArrayList".into()))).unwrap();
+        assert!(r.starts_with("OK Java 21") && r.contains("ArrayList termuat"), "{r}");
     }
 }

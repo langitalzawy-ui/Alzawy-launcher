@@ -29,4 +29,7 @@ object NativeBridge {
     external fun planVersion(id: String, json: String): String?
     external fun planAssets(json: String): String?
     external fun verifySha1(path: String, sha1: String): Boolean
+
+    /** Muat kelas utama Minecraft versi terpasang di JVM. Hanya dari JvmProbeService. */
+    external fun checkGame(root: String, id: String, workDir: String): String?
 }
