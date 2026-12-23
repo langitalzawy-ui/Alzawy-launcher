@@ -42,11 +42,14 @@ fun AlzawyApp() {
     var core by remember { mutableStateOf("memuat…") }
     var animated by remember { mutableStateOf<Boolean?>(null) } // null = pengaturan belum terbaca, latar tampil sebagai gambar diam
     LaunchedEffect(Unit) {
+        val startedMs = android.os.SystemClock.uptimeMillis()
         val (c, a) = withContext(Dispatchers.IO) {
             val c = runCatching { NativeBridge.init(ctx.filesDir.resolve("alzawy.db").path) ?: "ERROR hasil null" }.getOrElse { "ERROR ${it.message}" }
             val a = if (c.startsWith("OK")) runCatching { NativeBridge.getSetting("bg_animation", "1") != "0" }.getOrDefault(true) else true
             c to a
         }
+        com.alzawy.launcher.Perf.logCoreReady(ctx, android.os.SystemClock.uptimeMillis() - startedMs)
+        (ctx as? android.app.Activity)?.reportFullyDrawn()
         core = c
         animated = a
     }

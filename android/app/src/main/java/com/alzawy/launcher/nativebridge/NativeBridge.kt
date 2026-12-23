@@ -24,4 +24,24 @@ object NativeBridge {
 
     /** Baris "id|type|releaseTime" dari manifest versi Minecraft, disaring waktu rilis dan jenis (release/snapshot/all). */
     external fun listVersions(json: String, since: String, kind: String): String?
+
+    // ---- Engine pemasangan versi Minecraft + instance (Rust) ----
+
+    /** Pasang versi Minecraft (client, library, asset) ke root. Hasil: "OK ..." / "ERROR ...". */
+    external fun installVersion(versionId: String, root: String): String?
+
+    /** Kemajuan pemasangan: "done|total|bytes|skipped|failed|fase". */
+    external fun getInstallProgress(): String?
+
+    /** Satu baris per versi terpasang: "id|type|main_class|java_major|asset_index". */
+    external fun listInstalledVersions(): String?
+
+    /** Buat instance terisolasi. Hasil: "OK <id>" / "ERROR ...". */
+    external fun createInstance(name: String, mcVersion: String, loader: String, loaderVersion: String, javaRuntime: String, root: String): String?
+
+    /** Satu baris per instance: "id|nama|versi|loader|versi_loader|runtime". */
+    external fun listInstances(): String?
+
+    /** Hapus instance beserta foldernya. Hasil: "OK" / "ERROR ...". */
+    external fun removeInstance(id: String, root: String): String?
 }

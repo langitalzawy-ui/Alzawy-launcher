@@ -1,8 +1,12 @@
-mod db;
-mod jvm;
-mod runtime;
-mod settings;
-mod versions;
+pub mod db;
+pub mod download;
+pub mod install;
+pub mod instances;
+pub mod jvm;
+pub mod launch;
+pub mod runtime;
+pub mod settings;
+pub mod versions;
 
 use jni::objects::{JObject, JString};
 use jni::sys::jstring;
@@ -13,6 +17,13 @@ use std::path::Path;
 use std::sync::Mutex;
 
 static DB: Mutex<Option<Connection>> = Mutex::new(None);
+static DB_PATH: Mutex<Option<String>> = Mutex::new(None);
+/// Status kemajuan pemasangan versi Minecraft (dibaca UI lewat `getInstallProgress`).
+pub static INSTALL_PROGRESS: download::Progress = download::Progress::new();
+
+fn default_install_threads() -> usize {
+    std::thread::available_parallelism().map(|n| (n.get() * 2).clamp(4, 24)).unwrap_or(8)
+}
 
 /// Buka DB + migrasi. Mengembalikan "OK core=.. schema=.." atau "ERROR ..".
 pub fn init_core(db_path: &str) -> String {
@@ -25,6 +36,7 @@ pub fn init_core(db_path: &str) -> String {
             let v = db::schema_version(&c);
             log::info!("core siap, skema v{v}");
             *DB.lock().unwrap_or_else(|e| e.into_inner()) = Some(c);
+            *DB_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(db_path.to_string());
             format!("OK core={} schema={v}", env!("CARGO_PKG_VERSION"))
         }
         Err(e) => {
@@ -131,11 +143,95 @@ pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_listVe
     ret(&env, guarded(|| versions::list(&j, &s, &k).unwrap_or_else(|e| format!("ERROR {e}"))))
 }
 
+/// Pasang versi Minecraft `id` ke `root` (versions/libraries/assets) memakai engine Rust.
+/// Hasil: "OK <ringkasan>" atau "ERROR ..". Bisa dipanggil dari thread IO; tidak menahan kunci DB utama.
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_installVersion(
+    mut env: JNIEnv, _this: JObject, version_id: JString, root: JString,
+) -> jstring {
+    let (Some(id), Some(root)) = (arg(&mut env, &version_id), arg(&mut env, &root)) else {
+        return std::ptr::null_mut();
+    };
+    ret(&env, guarded(move || {
+        let db_path = DB_PATH.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(db_path) = db_path else { return "ERROR core belum diinisialisasi".into() };
+        let threads = DB
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|c| settings::get(c, "install_threads").ok().flatten())
+            .and_then(|s| s.parse::<usize>().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or_else(default_install_threads);
+        match db::open(&db_path) {
+            Ok(conn) => match install::install(&conn, Path::new(&root), &id, threads, &INSTALL_PROGRESS) {
+                Ok(r) => format!(
+                    "OK {} terpasang: {} berkas, {} diunduh, {} dilewati, {} KB, {} ms",
+                    r.id, r.files, r.downloaded, r.skipped, r.bytes / 1024, r.elapsed_ms
+                ),
+                Err(e) => {
+                    INSTALL_PROGRESS.set_phase("error");
+                    format!("ERROR {e}")
+                }
+            },
+            Err(e) => format!("ERROR buka DB: {e}"),
+        }
+    }))
+}
+
+/// Kemajuan pemasangan: "done|total|bytes|skipped|failed|fase".
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_getInstallProgress(env: JNIEnv, _this: JObject) -> jstring {
+    ret(&env, download::snapshot(&INSTALL_PROGRESS))
+}
+
+/// Satu baris per versi Minecraft terpasang: "id|type|main_class|java_major|asset_index".
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_listInstalledVersions(env: JNIEnv, _this: JObject) -> jstring {
+    ret(&env, guarded(|| with_db(|c| install::list_installed(c).unwrap_or_else(|e| format!("ERROR {e}")))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_createInstance(
+    mut env: JNIEnv, _this: JObject, name: JString, mc_version: JString, loader: JString, loader_version: JString,
+    java_runtime: JString, root: JString,
+) -> jstring {
+    let (Some(name), Some(mc), Some(loader), Some(lv), Some(jr), Some(root)) = (
+        arg(&mut env, &name), arg(&mut env, &mc_version), arg(&mut env, &loader),
+        arg(&mut env, &loader_version), arg(&mut env, &java_runtime), arg(&mut env, &root),
+    ) else {
+        return std::ptr::null_mut();
+    };
+    ret(&env, guarded(move || with_db(|c| match instances::create(c, Path::new(&root), &name, &mc, &loader, &lv, &jr) {
+        Ok(id) => format!("OK {id}"),
+        Err(e) => format!("ERROR {e}"),
+    })))
+}
+
+/// Satu baris per instance: "id|nama|versi|loader|versi_loader|runtime".
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_listInstances(env: JNIEnv, _this: JObject) -> jstring {
+    ret(&env, guarded(|| with_db(|c| instances::list(c).unwrap_or_else(|e| format!("ERROR {e}")))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_removeInstance(
+    mut env: JNIEnv, _this: JObject, id: JString, root: JString,
+) -> jstring {
+    let (Some(id), Some(root)) = (arg(&mut env, &id), arg(&mut env, &root)) else {
+        return std::ptr::null_mut();
+    };
+    ret(&env, guarded(move || with_db(|c| match instances::remove(c, Path::new(&root), &id) {
+        Ok(()) => "OK".into(),
+        Err(e) => format!("ERROR {e}"),
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn init_core_ok() {
-        assert!(super::init_core(":memory:").starts_with("OK core=0.1.0 schema=2"));
+        assert!(super::init_core(":memory:").starts_with("OK core=0.1.0 schema=3"));
     }
     #[test]
     fn init_core_path_buruk_error() {
