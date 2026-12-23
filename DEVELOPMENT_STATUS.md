@@ -14,7 +14,7 @@ Fase aktual: **PHASE 2 hampir selesai, PHASE 3 dimulai.** Kriteria PHASE 2 baru 
 | Uji start JVM (dlopen libjvm + JNI_CreateJavaVM, proses terpisah) | IMPLEMENTED | Jalur dites dengan JDK 21 x86-64 di host (`cargo test`); belum diuji di Android arm64 |
 | Runtime Java 21 dan 25 arm64 | IMPLEMENTED | Diaudit statis: build Android, modular, tanpa `.pack`; JRE 25 butuh `libc++_shared.so` (disertakan dari NDK oleh Gradle) |
 | Daftar versi Minecraft 1.21+ dari manifest resmi (layar Unduhan) | IMPLEMENTED | Penyaringan dites dengan fixture; unduh manifest belum diuji (jaringan ke Mojang tidak bisa diakses dari lingkungan pengembangan) |
-| Pemasangan versi Minecraft (client, library, asset) | NOT IMPLEMENTED | PHASE 3 berikutnya |
+| Pemasangan versi Minecraft (client, library, asset; SHA-1; lanjutkan yang terputus) | IMPLEMENTED | Resolver dan SHA-1 dites di host; unduhan belum diuji di HP. Transfer HTTP di Kotlin, resolver dan verifikasi di Rust. Natives Android: PHASE 4 |
 | Sidebar rel ikon + overlay | VERIFIED | Dites pemilik proyek di HP |
 | Lensa kaca sidebar | IMPLEMENTED | Ditulis ulang di 0.5.0 (isi lensa satu lapis, gerak tanpa komposisi ulang); belum dites ulang di HP |
 | Layar Instance, Mod, Unduhan, Performa, Server, Akun | NOT IMPLEMENTED | Hanya penanda fase |
@@ -34,6 +34,7 @@ Fase aktual: **PHASE 2 hampir selesai, PHASE 3 dimulai.** Kriteria PHASE 2 baru 
 - Belum ada benchmark (RAM, CPU, startup).
 
 ## Catatan perubahan
+- 0.6.0: lensa mengikuti jari tanpa jeda (hanya graphicsLayer), video latar SurfaceView 1280x576 30 fps, pemasangan versi Minecraft di layar Unduhan.
 - 0.5.0: lensa tanpa isi kembar (item asli dipotong di bawah lensa) dan lebih mulus; tombol Uji JVM (service proses `:jvm`); layar Unduhan menampilkan versi Minecraft 1.21+; izin INTERNET; libc++_shared.so disertakan.
 - 0.4.1: isi lensa kaca sejajar dengan item asli; saklar animasi latar di Pengaturan (mati = gambar diam, tanpa decoder); impor runtime ganda ditolak; tombol hapus runtime; inti Rust dibuka sekali di level aplikasi.
 - 0.4.0: lensa kaca sidebar, animasi menu lewat graphicsLayer, daftar menu tanpa scroll dengan tinggi baris adaptif.

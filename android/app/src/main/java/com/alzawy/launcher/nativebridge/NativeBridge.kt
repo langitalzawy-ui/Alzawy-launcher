@@ -24,4 +24,9 @@ object NativeBridge {
 
     /** Baris "id|type|releaseTime" dari manifest versi Minecraft, disaring waktu rilis dan jenis (release/snapshot/all). */
     external fun listVersions(json: String, since: String, kind: String): String?
+
+    /** Daftar berkas "sha1|ukuran|path|url" untuk client, library, dan asset index satu versi. */
+    external fun planVersion(id: String, json: String): String?
+    external fun planAssets(json: String): String?
+    external fun verifySha1(path: String, sha1: String): Boolean
 }

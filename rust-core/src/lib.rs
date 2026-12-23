@@ -1,4 +1,5 @@
 mod db;
+mod install;
 mod jvm;
 mod runtime;
 mod settings;
@@ -129,6 +130,24 @@ pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_probeJ
 pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_listVersions(mut env: JNIEnv, _this: JObject, json: JString, since: JString, kind: JString) -> jstring {
     let (Some(j), Some(s), Some(k)) = (arg(&mut env, &json), arg(&mut env, &since), arg(&mut env, &kind)) else { return std::ptr::null_mut() };
     ret(&env, guarded(|| versions::list(&j, &s, &k).unwrap_or_else(|e| format!("ERROR {e}"))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_planVersion(mut env: JNIEnv, _this: JObject, id: JString, json: JString) -> jstring {
+    let (Some(i), Some(j)) = (arg(&mut env, &id), arg(&mut env, &json)) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| install::plan(&i, &j).unwrap_or_else(|e| format!("ERROR {e}"))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_planAssets(mut env: JNIEnv, _this: JObject, json: JString) -> jstring {
+    let Some(j) = arg(&mut env, &json) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| install::plan_assets(&j).unwrap_or_else(|e| format!("ERROR {e}"))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_verifySha1(mut env: JNIEnv, _this: JObject, path: JString, sha1: JString) -> jni::sys::jboolean {
+    let (Some(p), Some(h)) = (arg(&mut env, &path), arg(&mut env, &sha1)) else { return 0 };
+    catch_unwind(|| install::sha1_matches(Path::new(&p), &h)).unwrap_or(false) as jni::sys::jboolean
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.alzawy.launcher.Installer
 import com.alzawy.launcher.nativebridge.NativeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -53,18 +54,30 @@ fun DownloadsScreen() {
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ScreenTitle("Unduhan")
-        Text("Versi Minecraft 1.21 ke atas dari manifest resmi Mojang. Pemasangan versi belum tersedia (PHASE 3 berikutnya).", fontSize = 15.sp, color = Muted)
+        Text("Versi Minecraft 1.21 ke atas dari manifest resmi Mojang. Ukurannya ratusan MB: pakai Wi-Fi dan biarkan aplikasi terbuka. Versi terpasang belum bisa dimainkan (PHASE 4).", fontSize = 15.sp, color = Muted)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Tampilkan:", fontSize = 15.sp, color = Muted)
             Text("Release", Modifier.clickable { kind = "release" }.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 15.sp, color = if (kind == "release") Ink else Muted)
             Text("Semua (termasuk snapshot)", Modifier.clickable { kind = "all" }.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 15.sp, color = if (kind == "all") Ink else Muted)
             Text(note, Modifier.padding(start = 12.dp), fontSize = 13.sp, color = if (note.startsWith("ERROR")) Crimson else Muted)
         }
+        if (Installer.status.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(Installer.status, fontSize = 15.sp, color = if (Installer.status.startsWith("ERROR")) Crimson else Silver)
+            if (Installer.busyId != null) Text("Batalkan", Modifier.clickable { Installer.cancel() }.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 15.sp, color = Ink)
+        }
         LazyColumn(Modifier.weight(1f).widthIn(max = 620.dp).fillMaxWidth().glass()) {
             items(rows) { r ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(r[0], Modifier.weight(1f), fontSize = 17.sp, color = Ink)
-                    Text(if (r.getOrNull(1) == "release") "release" else (r.getOrNull(1) ?: ""), fontSize = 13.sp, color = Muted)
+                    Text(r.getOrNull(1) ?: "", fontSize = 13.sp, color = Muted)
+                    val root = ctx.filesDir.resolve("minecraft")
+                    val busy = Installer.busyId
+                    val label = if (busy == r[0]) "Mengunduh…" else if (Installer.isInstalled(root, r[0])) "Terpasang" else "Pasang"
+                    Text(
+                        label,
+                        Modifier.clickable(enabled = busy == null && label == "Pasang" && r.size >= 4) { Installer.start(root, r[0], r[3]) }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                        fontSize = 15.sp, color = if (busy == null && label == "Pasang") Ink else Muted,
+                    )
                 }
             }
         }

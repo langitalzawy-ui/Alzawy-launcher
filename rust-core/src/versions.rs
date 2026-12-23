@@ -14,9 +14,10 @@ struct Entry {
     kind: String,
     #[serde(rename = "releaseTime")]
     release_time: String,
+    url: String,
 }
 
-/// Satu baris per versi: "id|type|releaseTime". `since` = batas waktu rilis (ISO, mis. "2024-06-13"),
+/// Satu baris per versi: "id|type|releaseTime|url". `since` = batas waktu rilis (ISO, mis. "2024-06-13"),
 /// `kind` = "release", "snapshot", atau "all". Urutan mengikuti manifest (terbaru dulu).
 pub fn list(json: &str, since: &str, kind: &str) -> Result<String, String> {
     let m: Manifest = serde_json::from_str(json).map_err(|e| format!("manifest tidak valid: {e}"))?;
@@ -24,7 +25,7 @@ pub fn list(json: &str, since: &str, kind: &str) -> Result<String, String> {
         .versions
         .iter()
         .filter(|v| v.release_time.as_str() >= since && (kind == "all" || v.kind == kind))
-        .map(|v| format!("{}|{}|{}", v.id, v.kind, v.release_time))
+        .map(|v| format!("{}|{}|{}|{}", v.id, v.kind, v.release_time, v.url))
         .collect();
     Ok(rows.join("\n"))
 }
