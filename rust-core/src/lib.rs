@@ -1,9 +1,9 @@
-mod db;
+pub mod db;
 mod install;
 mod jvm;
-mod runtime;
+pub mod runtime;
 mod settings;
-mod versions;
+pub mod versions;
 
 use jni::objects::{JObject, JString};
 use jni::sys::jstring;
