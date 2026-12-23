@@ -87,7 +87,7 @@ fun RuntimeScreen() {
         Column(Modifier.widthIn(max = 620.dp).glass().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Impor runtime", fontSize = 19.sp)
             Text(
-                "Pilih arsip runtime Java untuk Android arm64 (.zip atau .tar.xz). Launcher memeriksa struktur dan arsitekturnya. Tombol "Uji JVM" menjalankan JVM sungguhan di proses terpisah.",
+                "Pilih arsip runtime Java untuk Android arm64 (.zip atau .tar.xz). Launcher memeriksa struktur dan arsitekturnya. Tombol Uji JVM menjalankan JVM sungguhan di proses terpisah.",
                 fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) { Text(if (busy) "Memproses…" else "Pilih arsip runtime") }
