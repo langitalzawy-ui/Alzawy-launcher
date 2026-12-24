@@ -1,7 +1,7 @@
 //! Uji start JVM di dalam proses: dlopen libjvm.so lalu JNI_CreateJavaVM.
 //! HotSpot tidak bisa dibuat ulang setelah dihancurkan, jadi uji ini HARUS jalan di proses terpisah yang
 //! dibunuh setelah selesai (di Android: service dengan android:process=":jvm").
-use jni::objects::{JString, JValue};
+use jni::objects::{JObject, JString, JValue};
 use jni::sys::{jint, JavaVM, JavaVMInitArgs, JavaVMOption, JNI_TRUE, JNI_VERSION_1_8};
 use jni::JNIEnv;
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -39,6 +39,7 @@ unsafe fn run(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>, g
             }
         }
     }
+    let _ = std::env::set_current_dir(tmp); // log4j menulis relatif ke folder kerja; di Android defaultnya "/"
     let lib = CString::new(libjvm.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
     let h = libc::dlopen(lib.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL);
     if h.is_null() {
@@ -82,12 +83,28 @@ unsafe fn run(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>, g
     let mut out = format!("OK Java {ver} ({name}, {arch})");
     if let Some((cp, main)) = &game {
         if env.find_class(main.replace('.', "/")).is_err() {
-            let _ = env.exception_describe(); // tercatat di jvm.log
-            return Err(format!("kelas {main} gagal dimuat (lihat jvm.log)"));
+            return Err(format!("kelas {main} gagal dimuat: {}", why(&mut env)));
         }
         out += &format!("; kelas {main} termuat, classpath {} berkas", cp.split(':').count());
     }
     Ok(out)
+}
+
+/// Rantai penyebab exception Java ("A <- B <- C"), supaya alasan gagal terlihat di layar.
+fn why(env: &mut JNIEnv) -> String {
+    let Ok(t) = env.exception_occurred() else { return "penyebab tidak terbaca".into() };
+    let _ = env.exception_describe(); // jejak lengkap ke jvm.log, sekaligus membersihkan exception
+    let mut cur = JObject::from(t);
+    let mut parts = Vec::new();
+    while !cur.is_null() && parts.len() < 5 {
+        let text = env.call_method(&cur, "toString", "()Ljava/lang/String;", &[]).and_then(|v| v.l());
+        let Ok(text) = text else { break };
+        parts.push(env.get_string(&JString::from(text)).map(String::from).unwrap_or_default());
+        let Ok(next) = env.call_method(&cur, "getCause", "()Ljava/lang/Throwable;", &[]).and_then(|v| v.l()) else { break };
+        cur = next;
+    }
+    let _ = env.exception_clear();
+    parts.join(" <- ")
 }
 
 fn prop(env: &mut JNIEnv, key: &str) -> Result<String, String> {
@@ -109,14 +126,20 @@ mod tests {
     // Memakai JDK x86-64 milik mesin pengembang (kalau ada) untuk membuktikan jalur dlopen -> CreateJavaVM -> getProperty.
     // Uji ini hanya boleh satu per proses: HotSpot tidak bisa dibuat dua kali.
     #[test]
-    fn start_jvm_dan_baca_versi() {
-        let home = Path::new("/usr/lib/jvm/java-21-openjdk-amd64");
-        let libjvm = home.join("lib/server/libjvm.so");
-        if !libjvm.exists() {
+    fn start_jvm_muat_kelas_dari_classpath_dan_laporkan_penyebab() {
+        // butuh JDK lengkap (ada javac); bisa ditunjuk lewat ALZAWY_TEST_JAVA_HOME
+        let home = std::env::var("ALZAWY_TEST_JAVA_HOME").unwrap_or_else(|_| "/usr/lib/jvm/java-21-openjdk-amd64".into());
+        let home = Path::new(&home);
+        let (libjvm, javac) = (home.join("lib/server/libjvm.so"), home.join("bin/javac"));
+        if !libjvm.exists() || !javac.exists() {
             return;
         }
-        let tmp = std::env::temp_dir();
-        let r = super::start_and_probe(&libjvm, home, &tmp, None, Some(("/tidak/ada.jar".into(), "java.util.ArrayList".into()))).unwrap();
-        assert!(r.starts_with("OK Java 21") && r.contains("ArrayList termuat"), "{r}");
+        let dir = std::env::temp_dir().join(format!("jvm-cp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Boom.java"), "public class Boom { static int x; static { if (x == 0) throw new IllegalStateException(\"sengaja\"); } }").unwrap();
+        assert!(std::process::Command::new(javac).arg("-d").arg(&dir).arg(dir.join("Boom.java")).status().unwrap().success());
+        let cp = dir.to_string_lossy().into_owned();
+        let err = super::start_and_probe(&libjvm, home, &dir, None, Some((cp, "Boom".into()))).unwrap_err();
+        assert!(err.contains("ExceptionInInitializerError") && err.contains("sengaja"), "{err}");
     }
 }
