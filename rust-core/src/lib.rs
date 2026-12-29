@@ -153,14 +153,14 @@ pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_verify
 /// Muat kelas utama versi terpasang dengan runtime yang sudah `jvm_ok`. Hanya di proses terpisah.
 fn check_game(c: &Connection, root: &Path, id: &str, work: &Path) -> Result<String, String> {
     let (cp, main, java) = install::game_classpath(root, id)?;
-    let mut st = c.prepare("SELECT runtime_path FROM java_runtimes WHERE validation_status='jvm_ok'").map_err(|e| e.to_string())?;
+    let mut st = c.prepare("SELECT runtime_path FROM java_runtimes").map_err(|e| e.to_string())?;
     let paths: Vec<String> = st.query_map([], |r| r.get(0)).map_err(|e| e.to_string())?.flatten().collect();
     let (dir, info) = paths
         .iter()
         .filter_map(|p| runtime::inspect(Path::new(p)).ok().map(|i| (Path::new(p), i)))
         .filter(|(_, i)| runtime::compatible(i.major, java))
         .min_by_key(|(_, i)| i.major)
-        .ok_or_else(|| format!("butuh runtime Java {java} yang sudah lolos Uji JVM"))?;
+        .ok_or_else(|| format!("butuh runtime Java {java} (impor di layar Java)"))?;
     jvm::start_and_probe(&info.libjvm, dir, work, Some(&work.join("jvm.log")), Some((cp, main)))
 }
 

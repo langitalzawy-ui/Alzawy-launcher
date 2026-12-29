@@ -45,6 +45,7 @@ unsafe fn run(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>, g
     if h.is_null() {
         return Err(format!("dlopen libjvm gagal: {}", dl_error()));
     }
+    preload(&java_home.join("lib"));
     let sym = libc::dlsym(h, c"JNI_CreateJavaVM".as_ptr());
     if sym.is_null() {
         return Err("JNI_CreateJavaVM tidak ditemukan di libjvm".into());
@@ -90,6 +91,28 @@ unsafe fn run(libjvm: &Path, java_home: &Path, tmp: &Path, log: Option<&Path>, g
     Ok(out)
 }
 
+/// Android tidak mencari dependensi di folder library sebelahnya (LD_LIBRARY_PATH diabaikan setelah proses jalan),
+/// jadi semua .so runtime dimuat dulu dengan path penuh; diulang sampai tidak ada kemajuan supaya urutan
+/// dependensi terpenuhi. Mengembalikan jumlah yang tetap gagal.
+unsafe fn preload(dir: &Path) -> usize {
+    let mut pending: Vec<CString> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        // libjsig menyadap fungsi sinyal; jangan dimuat paksa
+        .filter(|p| p.extension().is_some_and(|x| x == "so") && !p.ends_with("libjsig.so"))
+        .filter_map(|p| CString::new(p.to_string_lossy().as_bytes()).ok())
+        .collect();
+    loop {
+        let before = pending.len();
+        pending.retain(|p| libc::dlopen(p.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL).is_null());
+        if pending.len() == before {
+            return before;
+        }
+    }
+}
+
 /// Rantai penyebab exception Java ("A <- B <- C"), supaya alasan gagal terlihat di layar.
 fn why(env: &mut JNIEnv) -> String {
     let Ok(t) = env.exception_occurred() else { return "penyebab tidak terbaca".into() };
@@ -125,6 +148,18 @@ mod tests {
 
     // Memakai JDK x86-64 milik mesin pengembang (kalau ada) untuk membuktikan jalur dlopen -> CreateJavaVM -> getProperty.
     // Uji ini hanya boleh satu per proses: HotSpot tidak bisa dibuat dua kali.
+    #[test]
+    fn preload_menyelesaikan_dependensi_antar_library() {
+        let dir = std::env::temp_dir().join(format!("preload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("base.c"), "int alz_base(void){return 1;}").unwrap();
+        std::fs::write(dir.join("dep.c"), "int alz_base(void); int alz_dep(void){return alz_base();}").unwrap();
+        let cc = |args: &[&str]| assert!(std::process::Command::new("cc").args(args).current_dir(&dir).status().unwrap().success());
+        cc(&["-shared", "-fPIC", "base.c", "-o", "libalzbase.so", "-Wl,-soname,libalzbase.so"]);
+        cc(&["-shared", "-fPIC", "dep.c", "-o", "libalzdep.so", "-L.", "-lalzbase"]); // tanpa rpath
+        assert_eq!(unsafe { super::preload(&dir) }, 0);
+    }
+
     #[test]
     fn start_jvm_muat_kelas_dari_classpath_dan_laporkan_penyebab() {
         // butuh JDK lengkap (ada javac); bisa ditunjuk lewat ALZAWY_TEST_JAVA_HOME

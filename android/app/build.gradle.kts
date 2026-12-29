@@ -30,6 +30,7 @@ android {
         release { if (System.getenv("KEYSTORE_FILE") != null) signingConfig = signingConfigs.getByName("release") }
     }
     lint { checkReleaseBuilds = false }
+    androidResources { noCompress += "xz" } // arsip runtime sudah terkompresi
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

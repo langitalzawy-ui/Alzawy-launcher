@@ -1,5 +1,6 @@
 package com.alzawy.launcher
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,21 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
+
+/** Runtime Java bawaan APK (assets/runtimes) dipasang sekali saat pertama dibuka. Panggil dari thread latar. */
+fun installBundledRuntimes(ctx: Context) {
+    for (name in ctx.assets.list("runtimes").orEmpty()) {
+        val key = "bundled_$name"
+        if (NativeBridge.getSetting(key, "") == "1") continue
+        val tmp = File(ctx.cacheDir, name)
+        runCatching {
+            ctx.assets.open("runtimes/$name").use { i -> tmp.outputStream().use { i.copyTo(it) } }
+            val r = NativeBridge.importRuntime(tmp.path, File(ctx.filesDir, "runtimes").path, "", "GPLv2 with Classpath Exception").orEmpty()
+            if (r.startsWith("OK") || "sudah terpasang" in r) NativeBridge.setSetting(key, "1")
+        }
+        tmp.delete()
+    }
+}
 
 /**
  * Memasang satu versi Minecraft. Hidup selama proses aplikasi (tidak batal saat pindah halaman). Berkas yang sudah

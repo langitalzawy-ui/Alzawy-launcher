@@ -22,6 +22,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.alzawy.launcher.installBundledRuntimes
 import com.alzawy.launcher.nativebridge.NativeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,6 +50,7 @@ fun AlzawyApp() {
         }
         core = c
         animated = a
+        if (c.startsWith("OK")) withContext(Dispatchers.IO) { installBundledRuntimes(ctx.applicationContext) }
     }
     // state menu ada di sini (bukan di panel) supaya bertahan saat pindah halaman dan saat layar diputar
     var menuOpen by rememberSaveable { mutableStateOf(false) }

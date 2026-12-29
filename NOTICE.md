@@ -32,3 +32,6 @@ Proyek ini tidak menyertakan file game.
 
 - Font Michroma dan Rajdhani — SIL Open Font License (Google Fonts).
 - Video latar `bg_galaxy` dan ikon aplikasi — milik pemilik proyek.
+
+## Runtime Java bawaan
+`android/app/src/main/assets/runtimes/`: build OpenJDK 21 dan 25 untuk Android arm64, lisensi GPLv2 dengan Classpath Exception. Sumber OpenJDK: https://github.com/openjdk
