@@ -40,7 +40,7 @@ fun SettingsScreen(core: String, animated: Boolean, onAnimated: (Boolean) -> Uni
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) scope.launch {
             val ok = withContext(Dispatchers.IO) { wp.setCustomFromUri(ctx, uri) }
-            if (ok) wp.setSource("custom")
+            if (ok) wp.chooseSource("custom")
         }
     }
 
@@ -60,7 +60,7 @@ fun SettingsScreen(core: String, animated: Boolean, onAnimated: (Boolean) -> Uni
                         label,
                         Modifier.clip(RoundedCornerShape(999.dp))
                             .background(if (selected) Color(0xFFE6E9EE) else Color(0x1AFFFFFF))
-                            .clickable { wp.setSource(key) }
+                            .clickable { wp.chooseSource(key) }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         fontSize = 14.sp,
                         color = if (selected) Color(0xFF0B0C0E) else Silver,
@@ -115,7 +115,7 @@ fun SettingsScreen(core: String, animated: Boolean, onAnimated: (Boolean) -> Uni
             Slider(
                 value = dim.toFloat(),
                 onValueChange = { dim = it.roundToInt() },
-                onValueChangeFinished = { wp.setDim(dim); wp.saveDim() },
+                onValueChangeFinished = { wp.updateDim(dim); wp.saveDim() },
                 valueRange = 0f..90f,
             )
         }

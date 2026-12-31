@@ -50,12 +50,13 @@ object WallpaperStore {
         dim = (NativeBridge.getSetting("wp_dim", "42") ?: "42").toIntOrNull()?.coerceIn(0, 100) ?: 42
     }
 
-    fun setSource(s: String) {
+    // NB: jangan dinamai setSource/setDim — bentrok dengan setter properti Compose state.
+    fun chooseSource(s: String) {
         source = s
         NativeBridge.setSetting("wp_source", s)
     }
 
-    fun setDim(v: Int) {
+    fun updateDim(v: Int) {
         dim = v
     }
 
