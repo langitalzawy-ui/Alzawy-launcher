@@ -1,6 +1,26 @@
 # Status Pengembangan Alzawy Launcher
 
-Fase aktual: **PHASE 2 hampir selesai, PHASE 3 dimulai.** Kriteria PHASE 2 baru terpenuhi setelah tombol "Uji JVM" berhasil di HP (status runtime menjadi `jvm_ok`).
+## Rilis 0.7.0 (31 Des 2026) — "Launcher lengkap + konsol"
+
+| Area | Status | Bukti |
+|---|---|---|
+| Akun offline (UUID resmi), simpan/hapus/pilih | IMPLEMENTED | Tes Rust `accounts`; layar Akun |
+| Instance terisolasi (folder game sendiri) | IMPLEMENTED | Tes Rust `instances`; layar Instance |
+| Semua versi MC (rilis/snapshot/alpha-beta) + cari + filter | IMPLEMENTED | `versions` filter `since=""`; layar Unduhan |
+| Unduhan client/lib/aset + SHA-1 + lanjut + mirror BMCLAPI + progress | IMPLEMENTED | `install.rs` + `Installer.kt` |
+| Penyusunan argumen JVM/game (aturan OS/fitur, placeholder, arg lama & baru) | IMPLEMENTED | Tes `launch` (2 skenario) + `vmodel` |
+| Peluncuran JVM + pemanggilan `main(String[])` di proses `:jvm` + konsol log live | IMPLEMENTED (belum uji HP) | `jvm::start_game`, `GameLaunchService`, `LaunchScreen` |
+| Wallpaper Galaxy / anime AniList (fallback nekos.best) / gambar galeri + redup | IMPLEMENTED | `Wallpaper.kt` |
+| CI: APK rilis ditandatangani + rilis bergulir `latest` (aset nama tetap) | IMPLEMENTED | `.github/workflows/build.yml`, secret keystore |
+| Lapisan grafis Android (LWJGL/EGL + kontrol sentuh) | NOT IMPLEMENTED | PHASE 4 — game berhenti di inisialisasi LWJGL; penyebab tampil di konsol |
+
+Catatan: `launch.rs`, `instances.rs`, `download.rs` (sebelumnya modul WIP yang tidak di-wire) sebagian
+diaktifkan: `launch` + `instances` kini terpasang; `download.rs` (engine ureq) tetap belum dipakai
+karena transport saat ini di Kotlin. Migrasi DB kini sampai `004_accounts`. Tes Rust: **24 lulus**.
+
+---
+
+Fase aktual sebelumnya: **PHASE 2 hampir selesai, PHASE 3 dimulai.** Kriteria PHASE 2 baru terpenuhi setelah tombol "Uji JVM" berhasil di HP (status runtime menjadi `jvm_ok`).
 
 | Komponen | Status | Bukti |
 |---|---|---|
