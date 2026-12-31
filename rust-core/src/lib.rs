@@ -1,16 +1,20 @@
+mod accounts;
 pub mod db;
 mod install;
+mod instances;
 mod jvm;
+mod launch;
 pub mod runtime;
 mod settings;
+mod vmodel;
 pub mod versions;
 
 use jni::objects::{JObject, JString};
-use jni::sys::jstring;
+use jni::sys::{jint, jstring};
 use jni::JNIEnv;
 use rusqlite::Connection;
 use std::panic::catch_unwind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 static DB: Mutex<Option<Connection>> = Mutex::new(None);
@@ -170,11 +174,214 @@ pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_checkG
     ret(&env, guarded(|| with_db(|c| check_game(c, Path::new(&r), &i, Path::new(&w)).unwrap_or_else(|e| format!("ERROR {e}")))))
 }
 
+// ===================== Akun =====================
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_accountAddOffline(
+    mut env: JNIEnv, _this: JObject, username: JString, uuid: JString,
+) -> jstring {
+    let (Some(u), Some(id)) = (arg(&mut env, &username), arg(&mut env, &uuid)) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| with_db(|c| match accounts::add_offline(c, &u, &id) {
+        Ok(a) => format!("OK {}|{}|{}", a.uuid, a.username, a.kind),
+        Err(e) => format!("ERROR {e}"),
+    })))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_accountList(env: JNIEnv, _this: JObject) -> jstring {
+    ret(&env, guarded(|| with_db(|c| accounts::list(c).unwrap_or_else(|e| format!("ERROR {e}")))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_accountRemove(
+    mut env: JNIEnv, _this: JObject, uuid: JString,
+) -> jstring {
+    let Some(u) = arg(&mut env, &uuid) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| with_db(|c| match accounts::remove(c, &u) {
+        Ok(()) => "OK".into(),
+        Err(e) => format!("ERROR {e}"),
+    })))
+}
+
+// ===================== Instance =====================
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_instanceCreate(
+    mut env: JNIEnv, _this: JObject,
+    root: JString, name: JString, mc_version: JString, loader: JString, loader_version: JString, java_runtime: JString,
+) -> jstring {
+    let (Some(r), Some(n), Some(v), Some(l), Some(lv), Some(jr)) = (
+        arg(&mut env, &root), arg(&mut env, &name), arg(&mut env, &mc_version),
+        arg(&mut env, &loader), arg(&mut env, &loader_version), arg(&mut env, &java_runtime),
+    ) else {
+        return std::ptr::null_mut();
+    };
+    ret(&env, guarded(|| with_db(|c| match instances::create(c, Path::new(&r), &n, &v, &l, &lv, &jr) {
+        Ok(id) => format!("OK {id}"),
+        Err(e) => format!("ERROR {e}"),
+    })))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_instanceList(env: JNIEnv, _this: JObject) -> jstring {
+    ret(&env, guarded(|| with_db(|c| instances::list(c).unwrap_or_else(|e| format!("ERROR {e}")))))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_instanceRemove(
+    mut env: JNIEnv, _this: JObject, root: JString, id: JString,
+) -> jstring {
+    let (Some(r), Some(i)) = (arg(&mut env, &root), arg(&mut env, &id)) else { return std::ptr::null_mut() };
+    ret(&env, guarded(|| with_db(|c| match instances::remove(c, Path::new(&r), &i) {
+        Ok(()) => "OK".into(),
+        Err(e) => format!("ERROR {e}"),
+    })))
+}
+
+// ===================== Peluncuran =====================
+
+struct Prepared {
+    cmd: launch::LaunchCommand,
+    java_major: u32,
+}
+
+/// Bangun perintah peluncuran dari version JSON + folder game. `game_dir` kosong = root game bersama.
+fn prepare_launch(
+    root: &str, id: &str, username: &str, uuid: &str, token: &str, user_type: &str,
+    memory_mb: i32, game_dir: &str,
+) -> Result<Prepared, String> {
+    let mem = memory_mb.max(256).min(16_384) as u32;
+    let rootp = Path::new(root);
+    let json = std::fs::read_to_string(rootp.join(format!("versions/{id}/{id}.json")))
+        .map_err(|_| format!("Versi {id} belum terpasang (version JSON tidak ditemukan)."))?;
+    let detail: vmodel::VersionDetail =
+        serde_json::from_str(&json).map_err(|e| format!("Version JSON rusak: {e}"))?;
+    let java_major = detail.java_major();
+
+    let game_pb = if game_dir.trim().is_empty() {
+        rootp.to_path_buf()
+    } else {
+        PathBuf::from(game_dir)
+    };
+    let assets = rootp.join("assets");
+    let natives = rootp.join("natives").join(id);
+    let libraries = rootp.join("libraries");
+    let client = rootp.join(format!("versions/{id}/{id}.jar"));
+    let paths = launch::LaunchPaths {
+        game_dir: &game_pb,
+        assets_dir: &assets,
+        natives_dir: &natives,
+        libraries_dir: &libraries,
+        client_jar: &client,
+    };
+    let account = launch::Account {
+        username: username.to_string(),
+        uuid: uuid.to_string(),
+        access_token: token.to_string(),
+        user_type: user_type.to_string(),
+    };
+    let cmd = launch::build_command(&detail, &paths, &account, mem, vmodel::Env::Android, false)?;
+    Ok(Prepared { cmd, java_major })
+}
+
+fn launch_plan_json(
+    root: &str, id: &str, username: &str, uuid: &str, token: &str, user_type: &str,
+    memory_mb: i32, game_dir: &str,
+) -> Result<String, String> {
+    let p = prepare_launch(root, id, username, uuid, token, user_type, memory_mb, game_dir)?;
+    Ok(serde_json::json!({
+        "mainClass": p.cmd.main_class,
+        "javaMajor": p.java_major,
+        "jvmArgs": p.cmd.jvm_args,
+        "gameArgs": p.cmd.game_args,
+    })
+    .to_string())
+}
+
+/// Pilih runtime Java terpasang dengan major version terendah yang masih kompatibel.
+fn pick_runtime(c: &Connection, required_major: u32) -> Result<(PathBuf, runtime::RuntimeInfo), String> {
+    let mut st = c
+        .prepare("SELECT runtime_path FROM java_runtimes")
+        .map_err(|e| e.to_string())?;
+    let paths: Vec<String> = st
+        .query_map([], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .collect();
+    let mut best: Option<(PathBuf, runtime::RuntimeInfo)> = None;
+    for p in paths {
+        let dir = PathBuf::from(&p);
+        if let Ok(info) = runtime::inspect(&dir) {
+            if runtime::compatible(info.major, required_major)
+                && best.as_ref().map_or(true, |(_, b)| info.major < b.major)
+            {
+                best = Some((dir, info));
+            }
+        }
+    }
+    best.ok_or_else(|| {
+        format!("Tidak ada runtime Java yang cocok (butuh Java {required_major}). Pasang di layar Java Runtime.")
+    })
+}
+
+/// Bangun argumen lalu jalankan JVM + kelas utama game. Memblokir; hanya panggil di proses `:jvm`.
+fn run_launch(
+    c: &Connection, root: &str, id: &str, username: &str, uuid: &str, token: &str,
+    user_type: &str, memory_mb: i32, game_dir: &str, work: &Path,
+) -> Result<String, String> {
+    let p = prepare_launch(root, id, username, uuid, token, user_type, memory_mb, game_dir)?;
+    let _ = accounts::touch(c, uuid);
+    let (dir, info) = pick_runtime(c, p.java_major)?;
+    runtime::ready_for_jvm(&dir, &info)?;
+    std::fs::create_dir_all(work).map_err(|e| e.to_string())?;
+    let log = work.join("launch.log");
+    jvm::start_game(
+        &info.libjvm, &dir, work, Some(&log),
+        &p.cmd.jvm_args, &p.cmd.main_class, &p.cmd.game_args,
+    )
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_buildLaunchCommand(
+    mut env: JNIEnv, _this: JObject,
+    root: JString, id: JString, username: JString, uuid: JString, token: JString, user_type: JString,
+    memory_mb: jint, game_dir: JString,
+) -> jstring {
+    let (Some(r), Some(i), Some(u), Some(idu), Some(t), Some(ut), Some(gd)) = (
+        arg(&mut env, &root), arg(&mut env, &id), arg(&mut env, &username), arg(&mut env, &uuid),
+        arg(&mut env, &token), arg(&mut env, &user_type), arg(&mut env, &game_dir),
+    ) else {
+        return std::ptr::null_mut();
+    };
+    ret(&env, guarded(|| {
+        launch_plan_json(&r, &i, &u, &idu, &t, &ut, memory_mb, &gd)
+            .unwrap_or_else(|e| format!("ERROR {e}"))
+    }))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_alzawy_launcher_nativebridge_NativeBridge_launchGame(
+    mut env: JNIEnv, _this: JObject,
+    root: JString, id: JString, username: JString, uuid: JString, token: JString, user_type: JString,
+    memory_mb: jint, game_dir: JString, work_dir: JString,
+) -> jstring {
+    let (Some(r), Some(i), Some(u), Some(idu), Some(t), Some(ut), Some(gd), Some(w)) = (
+        arg(&mut env, &root), arg(&mut env, &id), arg(&mut env, &username), arg(&mut env, &uuid),
+        arg(&mut env, &token), arg(&mut env, &user_type), arg(&mut env, &game_dir), arg(&mut env, &work_dir),
+    ) else {
+        return std::ptr::null_mut();
+    };
+    ret(&env, guarded(|| with_db(|c| {
+        run_launch(c, &r, &i, &u, &idu, &t, &ut, memory_mb, &gd, Path::new(&w))
+            .unwrap_or_else(|e| format!("ERROR {e}"))
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn init_core_ok() {
-        assert!(super::init_core(":memory:").starts_with("OK core=0.1.0 schema=2"));
+        assert!(super::init_core(":memory:").starts_with("OK core=0.1.0 schema=4"));
     }
     #[test]
     fn init_core_path_buruk_error() {

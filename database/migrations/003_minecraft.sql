@@ -9,12 +9,15 @@ CREATE TABLE minecraft_versions (
     installed_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
 );
 
+-- mc_version TANPA foreign key: versi bisa dicatat di tabel ini setelah terpasang,
+-- sementara penanda pemasangan yang dipakai launcher adalah berkas versions/<id>/.installed.
 CREATE TABLE instances (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    mc_version TEXT NOT NULL REFERENCES minecraft_versions(id),
+    mc_version TEXT NOT NULL,
     loader TEXT NOT NULL DEFAULT 'vanilla',
     loader_version TEXT NOT NULL DEFAULT '',
     java_runtime TEXT NOT NULL DEFAULT 'auto',
+    last_played INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL DEFAULT (strftime('%s','now'))
 );

@@ -50,10 +50,39 @@ pub fn plan(id: &str, json: &str) -> Result<String, String> {
         let a = &l["downloads"]["artifact"];
         if let Some(p) = a["path"].as_str() {
             out.push(line(a, format!("libraries/{p}"))?);
+        } else if let Some(name) = l["name"].as_str() {
+            // Library lama tanpa downloads.artifact: lewati entri native, sisanya turunkan path Maven.
+            let native_only = l["natives"].is_object()
+                || (l["downloads"]["classifiers"].is_object() && a.is_null())
+                || name.contains(":natives-");
+            if native_only {
+                continue;
+            }
+            if let Some(rel) = crate::vmodel::maven_path(name) {
+                let base = l["url"]
+                    .as_str()
+                    .unwrap_or("https://libraries.minecraft.net/")
+                    .replace("http://", "https://");
+                let base = base.trim_end_matches('/');
+                // sha1/size kosong: Kotlin melewati verifikasi untuk baris ini.
+                out.push(format!("|0|libraries/{rel}|{base}/{rel}"));
+            }
         }
     }
-    let idx = v["assetIndex"]["id"].as_str().ok_or("assetIndex tidak ada")?;
-    out.push(line(&v["assetIndex"], format!("assets/indexes/{idx}.json"))?);
+    // Asset index selalu ada di JSON modern (dan JSON lama yang dipublikasikan ulang Mojang),
+    // tapi dibuat opsional supaya versi yang sangat aneh tetap bisa dipasang jar-nya.
+    if let Some(idx) = v["assetIndex"]["id"].as_str() {
+        if safe(idx) {
+            let ai = &v["assetIndex"];
+            let sha = ai["sha1"].as_str().filter(|s| is_sha1(s)).unwrap_or("");
+            let size = ai["size"].as_u64().unwrap_or(0);
+            let url = ai["url"]
+                .as_str()
+                .filter(|u| u.starts_with("https://"))
+                .ok_or("url assetIndex tidak valid")?;
+            out.push(format!("{sha}|{size}|assets/indexes/{idx}.json|{url}"));
+        }
+    }
     Ok(out.join("\n"))
 }
 

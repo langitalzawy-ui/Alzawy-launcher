@@ -11,8 +11,9 @@ android {
         applicationId = "com.alzawy.launcher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.6.0"
+        // Di CI diisi github.run_number supaya bisa update bertahap; build lokal default 7.
+        versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull() ?: 7)
+        versionName = "0.7.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     // Rilis ditandatangani kalau KEYSTORE_FILE di-set (CI mengisinya dari GitHub Secrets)

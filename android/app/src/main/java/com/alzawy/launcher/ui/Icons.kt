@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class Ic { Home, Box, Grid, Download, Java, Gauge, Server, Sliders, User, Left, Right, Play, Clock, Pulse }
+enum class Ic { Home, Box, Grid, Download, Java, Gauge, Server, Sliders, User, Left, Right, Play, Clock, Pulse, Search, Check, Close, Image, Folder, Trash }
 
 /** Satu set ikon garis (grid 24, tebal sama) supaya konsisten; digambar dengan Canvas, tanpa dependensi ikon. */
 @Composable
@@ -59,6 +59,21 @@ fun Icon24(kind: Ic, tint: Color, boxSize: Dp = 22.dp) {
             Ic.Play -> drawPath(Path().apply { moveTo(8f * k, 5f * k); lineTo(19f * k, 12f * k); lineTo(8f * k, 19f * k); close() }, tint)
             Ic.Clock -> { drawCircle(tint, 8.5f * k, o(12f, 12f), style = st); poly(12f to 7f, 12f to 12f, 15.5f to 14f) }
             Ic.Pulse -> poly(3f to 12f, 8f to 12f, 10.5f to 5f, 13.5f to 19f, 16f to 12f, 21f to 12f)
+            Ic.Search -> { drawCircle(tint, 6.6f * k, o(10.4f, 10.4f), style = st); line(15.3f, 15.3f, 20.2f, 20.2f) }
+            Ic.Check -> poly(5f to 12.6f, 10.1f to 17.4f, 19.2f to 6.8f)
+            Ic.Close -> { line(6.5f, 6.5f, 17.5f, 17.5f); line(17.5f, 6.5f, 6.5f, 17.5f) }
+            Ic.Image -> {
+                box(4f, 5f, 16f, 14f, 2.2f)
+                drawCircle(tint, 1.7f * k, o(9f, 10f))
+                poly(5.5f to 17f, 10f to 12.5f, 13.2f to 15.7f, 15.2f to 13.8f, 18.5f to 17f)
+            }
+            Ic.Folder -> poly(3f to 7f, 9f to 7f, 11f to 9f, 21f to 9f, 21f to 19f, 3f to 19f, closed = true)
+            Ic.Trash -> {
+                poly(4f to 7f, 20f to 7f)
+                poly(9f to 7f, 9f to 4f, 15f to 4f, 15f to 7f)
+                box(6f, 7f, 12f, 13f, 2f)
+                line(10f, 11f, 10f, 16f); line(14f, 11f, 14f, 16f)
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Penyusun argumen peluncuran JVM + game (port dari `GameLauncher` Nux Launcher, bagian murni tanpa Android):
 //! classpath dari pustaka yang lolos aturan, argumen JVM/game bercabang aturan, dan penggantian placeholder.
-use crate::install::{rules_allow, ArgEntry, Env, VersionDetail};
+use crate::vmodel::{rules_allow, ArgEntry, Env, VersionDetail};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -197,7 +197,7 @@ pub fn build_command(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::install::ANDROID_ENV;
+    use crate::vmodel::ANDROID_ENV;
     use std::path::Path;
 
     #[test]

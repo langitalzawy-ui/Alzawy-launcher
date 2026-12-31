@@ -45,8 +45,10 @@ pub fn create(
 ) -> Result<String, String> {
     let name = clean_name(name)?;
     let loader = normalize_loader(loader)?;
-    if !crate::install::is_installed(conn, mc_version) {
-        return Err(format!("versi Minecraft {mc_version} belum dipasang"));
+    // Penanda pemasangan ditulis Kotlin Installer: <root>/minecraft/versions/<id>/.installed
+    let marker = root.join("minecraft").join("versions").join(mc_version).join(".installed");
+    if !marker.is_file() {
+        return Err(format!("versi Minecraft {mc_version} belum dipasang; pasang dulu di layar Unduhan"));
     }
     let id = new_id();
     let inst_dir = root.join("instances").join(&id);
@@ -120,6 +122,10 @@ mod tests {
         let c = db_with_version();
         let root = std::env::temp_dir().join(format!("alzawy-inst-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
+        // versi 1.21.4 "terpasang" kalau penanda .installed ada
+        let vdir = root.join("minecraft/versions/1.21.4");
+        fs::create_dir_all(&vdir).unwrap();
+        fs::write(vdir.join(".installed"), b"ok").unwrap();
         let id = create(&c, &root, "  Survival ", "1.21.4", "", "", "").unwrap();
         assert!(root.join("instances").join(&id).join("minecraft").is_dir());
         assert_eq!(list(&c).unwrap(), format!("{id}|Survival|1.21.4|vanilla||auto"));

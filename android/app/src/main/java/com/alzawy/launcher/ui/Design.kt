@@ -32,6 +32,11 @@ val Muted = Color(0xFF9299A2)
 val Silver = Color(0xFFC8CDD3)
 val Crimson = Color(0xFFB3434A) // aksen redup untuk error
 
+// Aksen gradien modern (dipakai Sidebar, tombol utama, progress).
+val DuskViolet = Color(0xFF7668F6)
+val Sakura = Color(0xFFD65BA8)
+val MintAccent = Color(0xFF5EEAD4)
+
 /** Smoked glass: permukaan grafit semi-transparan dengan tepi tipis dan highlight halus. */
 fun Modifier.glass(shape: Shape = RoundedCornerShape(14.dp)): Modifier = this
     .clip(shape)

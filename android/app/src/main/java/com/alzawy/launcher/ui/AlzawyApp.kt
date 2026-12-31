@@ -22,15 +22,18 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.alzawy.launcher.Accounts
+import com.alzawy.launcher.Instances
 import com.alzawy.launcher.installBundledRuntimes
 import com.alzawy.launcher.nativebridge.NativeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// route -> (judul, fase tempat fitur dikerjakan)
+// Rute yang belum punya layar penuh: tetap ditampilkan sebagai penanda fase, bukan mati.
 private val soon = mapOf(
-    "instances" to ("Instance" to 5), "mods" to ("Mod & Modpack" to 6),     "performance" to ("Performa" to 7), "servers" to ("Server" to 7), "accounts" to ("Akun" to 7),
+    "mods" to ("Mod & Modpack" to 6),
+    "servers" to ("Server" to 7),
 )
 
 @Composable
@@ -39,26 +42,43 @@ fun AlzawyApp() {
     val scope = rememberCoroutineScope()
     val nav = rememberNavController()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route ?: "dashboard"
-    // inti Rust dibuka sekali di sini; hasilnya dipakai Dashboard dan pengaturan animasi latar
+
     var core by remember { mutableStateOf("memuat…") }
-    var animated by remember { mutableStateOf<Boolean?>(null) } // null = pengaturan belum terbaca, latar tampil sebagai gambar diam
+    // null = pengaturan belum terbaca; latar tampil sebagai gambar diam dulu.
+    var animated by remember { mutableStateOf<Boolean?>(null) }
+
     LaunchedEffect(Unit) {
         val (c, a) = withContext(Dispatchers.IO) {
-            val c = runCatching { NativeBridge.init(ctx.filesDir.resolve("alzawy.db").path) ?: "ERROR hasil null" }.getOrElse { "ERROR ${it.message}" }
-            val a = if (c.startsWith("OK")) runCatching { NativeBridge.getSetting("bg_animation", "1") != "0" }.getOrDefault(true) else true
+            val c = runCatching {
+                NativeBridge.init(ctx.filesDir.resolve("alzawy.db").path) ?: "ERROR hasil null"
+            }.getOrElse { "ERROR ${it.message}" }
+            if (c.startsWith("OK")) {
+                runCatching {
+                    Accounts.refresh(ctx)
+                    Instances.refresh(ctx)
+                    WallpaperStore.load(ctx)
+                    installBundledRuntimes(ctx.applicationContext)
+                }
+            }
+            val a = if (c.startsWith("OK")) {
+                runCatching { NativeBridge.getSetting("bg_animation", "1") != "0" }.getOrDefault(true)
+            } else true
             c to a
         }
         core = c
         animated = a
-        if (c.startsWith("OK")) withContext(Dispatchers.IO) { installBundledRuntimes(ctx.applicationContext) }
     }
-    // state menu ada di sini (bukan di panel) supaya bertahan saat pindah halaman dan saat layar diputar
+
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val progress = animateFloatAsState(if (menuOpen) 1f else 0f, tween(240, easing = FastOutSlowInEasing), label = "drawer")
     var drawerW by remember { mutableIntStateOf(0) }
-    val go = { r: String -> menuOpen = false; nav.navigate(r) { launchSingleTop = true; popUpTo("dashboard") } }
+    val go = { r: String ->
+        menuOpen = false
+        nav.navigate(r) { launchSingleTop = true; popUpTo("dashboard") }
+    }
+
     Box(Modifier.fillMaxSize()) {
-        GalaxyBackground(animated == true)
+        WallpaperBackground(animated == true)
         Row(Modifier.fillMaxSize()) {
             SidebarPanel(route, expanded = false, onToggle = { menuOpen = true }, onSelect = go)
             NavHost(
@@ -68,23 +88,39 @@ fun AlzawyApp() {
                     .padding(horizontal = 24.dp, vertical = 14.dp),
             ) {
                 composable("dashboard") { Dashboard(go, core) }
-                composable("runtime") { RuntimeScreen() }
+                composable("play") { LaunchScreen(go) }
+                composable("instances") {
+                    InstancesScreen(onPlay = {
+                        nav.navigate("play") { launchSingleTop = true }
+                    })
+                }
                 composable("downloads") { DownloadsScreen() }
+                composable("runtime") { RuntimeScreen() }
+                composable("performance") { PerformanceScreen(go) }
+                composable("accounts") { AccountsScreen() }
                 composable("settings") {
-                    SettingsScreen(animated ?: true) { v ->
+                    SettingsScreen(core, animated ?: true) { v ->
                         animated = v
-                        scope.launch(Dispatchers.IO) { runCatching { NativeBridge.setSetting("bg_animation", if (v) "1" else "0") } }
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { NativeBridge.setSetting("bg_animation", if (v) "1" else "0") }
+                        }
                     }
                 }
                 soon.forEach { (r, t) -> composable(r) { Placeholder(t.first, t.second) } }
             }
         }
-        // scrim: alpha dianimasikan di fase gambar; hanya menangkap sentuhan saat menu terbuka
+
+        // Scrim drawer
         Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = progress.value }.background(Color(0x80000000))
-                .then(if (menuOpen) Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menuOpen = false } else Modifier),
+                .then(
+                    if (menuOpen) Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { menuOpen = false } else Modifier,
+                ),
         )
-        // drawer selalu tersusun dan digeser lewat graphicsLayer: tidak ada komposisi ulang saat animasi
+        // Drawer (selalu tersusun, digeser lewat graphicsLayer)
         Box(
             Modifier.fillMaxHeight().onSizeChanged { drawerW = it.width }
                 .graphicsLayer { translationX = -(1f - progress.value) * (if (drawerW > 0) drawerW else 4000).toFloat() },
@@ -96,7 +132,10 @@ fun AlzawyApp() {
 }
 
 @Composable
-private fun Placeholder(title: String, phase: Int) = Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Placeholder(title: String, phase: Int) = Column(
+    Modifier.fillMaxSize(),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+) {
     ScreenTitle(title)
     Text("Fitur ini belum dibuat. Dikerjakan di PHASE $phase.", fontSize = 16.sp, color = Muted)
 }

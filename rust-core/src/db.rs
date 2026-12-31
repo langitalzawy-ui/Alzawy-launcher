@@ -4,11 +4,15 @@ use rusqlite::Connection;
 const MIGRATIONS: &[&str] = &[
     include_str!("../../database/migrations/001_init.sql"),
     include_str!("../../database/migrations/002_java_runtimes.sql"),
+    include_str!("../../database/migrations/003_minecraft.sql"),
+    include_str!("../../database/migrations/004_accounts.sql"),
 ];
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
     let mut c = Connection::open(path)?;
     c.pragma_update(None, "foreign_keys", true)?;
+    // Main process dan proses :jvm bisa membuka DB yang sama; tunggu kunci, jangan langsung BUSY.
+    c.busy_timeout(std::time::Duration::from_secs(5))?;
     migrate(&mut c)?;
     Ok(c)
 }

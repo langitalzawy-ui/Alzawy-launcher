@@ -1,23 +1,34 @@
 name: build
 on: [push, workflow_dispatch]
+
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
     env:
       HAS_KEY: ${{ secrets.KEYSTORE_B64 != '' }}
+      VERSION_CODE: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: dtolnay/rust-toolchain@stable
         with: { targets: aarch64-linux-android }
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust-core
       - run: cargo install cargo-ndk --locked
       - run: cargo test --manifest-path rust-core/Cargo.toml
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.10.2 }
+
       - name: Keystore rilis
         if: env.HAS_KEY == 'true'
         run: echo "${{ secrets.KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+
       - name: Build APK rilis (ditandatangani)
         if: env.HAS_KEY == 'true'
         env:
@@ -26,8 +37,32 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: gradle assembleRelease
+
       - name: Build APK debug (tanpa keystore)
         if: env.HAS_KEY != 'true'
         run: gradle assembleDebug
+
       - uses: actions/upload-artifact@v4
-        with: { name: alzawy-apk, path: android/app/build/outputs/apk/*/*.apk }
+        with:
+          name: alzawy-apk
+          path: android/app/build/outputs/apk/*/*.apk
+
+      # Rilis bergulir "latest": aset selalu ditimpa dengan nama tetap,
+      # sehingga pengguna cukup membuka satu tautan unduhan yang sama.
+      - name: Terbitkan APK ke Release latest
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          APK=$(ls android/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1 || true)
+          if [ -z "$APK" ]; then APK=$(ls android/app/build/outputs/apk/debug/*.apk | head -1); fi
+          test -n "$APK"
+          cp "$APK" AlzawyLauncher-arm64.apk
+          gh release create latest \
+            --target "$GITHUB_SHA" \
+            --title "Alzawy Launcher — Build Terbaru" \
+            --notes "Build otomatis dari main ($GITHUB_SHA). APK arm64-v8a (Android 8.0+)." \
+            2>/dev/null || echo "Release latest sudah ada, memperbarui aset."
+          gh release upload latest AlzawyLauncher-arm64.apk --clobber
+          echo "APK diterbitkan: https://github.com/$GITHUB_REPOSITORY/releases/download/latest/AlzawyLauncher-arm64.apk"
